@@ -28,11 +28,14 @@ class ReleasePublishingTests(unittest.TestCase):
         # Keep this fixture at 1.0.0 when the real addon's version is bumped.
         for name, content in release_files(ROOT).items():
             path = source / Path(name).relative_to("BagMarks")
-            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.suffix == ".lua":
+                path = source / path.name
             if path.name == "BagMarks.toc":
                 content = re.sub(rb"^## Version: [^\r\n]+", b"## Version: 1.0.0", content, flags=re.MULTILINE)
+                content = re.sub(rb"^src/(?:[^/\r\n]+/)*([^/\r\n]+\.lua)(?=\r?$)", rb"\1", content, flags=re.MULTILINE)
             elif path.name == "Core.lua":
-                content = re.sub(rb'^A.version = "[^"]+"', b'A.version = "1.0.0"', content, flags=re.MULTILINE)
+                content = re.sub(rb'^A\.version = [^\r\n]+', b'A.version = "1.0.0"', content, flags=re.MULTILINE)
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
         cls.archive = build_archive(source, Path(cls.directory.name) / "BagMarks-1.0.0.zip")
         cls.content = cls.archive.read_bytes()

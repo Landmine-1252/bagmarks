@@ -54,11 +54,14 @@ end
 function Mini:Tooltip(owner, draggable)
     GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
     GameTooltip:SetText("BagMarks " .. A.version)
-    GameTooltip:AddLine("Marking mode " .. (A.mode and "on" or "off"), unpack(A.UI.colors.accent))
-    GameTooltip:AddLine("Left Click: Settings\nRight Click: Toggle marking mode", 1, 1, 1)
-    if draggable then GameTooltip:AddLine("Drag: Move minimap button", 1, 1, 1) end
-    GameTooltip:AddLine(A.Interaction:Hint(), unpack(A.UI.colors.muted))
-    if A.InCombat() then GameTooltip:AddLine("Your marking shortcut works in combat. Mail and sale helpers pause.", 1, .5, .3, true) end
+    if A.IsEnabled() then
+        if A.mode then GameTooltip:AddLine("Marking mode is on", unpack(A.UI.colors.accent)) end
+        GameTooltip:AddLine(A.Interaction:Hint(), unpack(A.UI.colors.muted))
+        GameTooltip:AddLine("Left click for settings. Right click to toggle marking mode.", 1, 1, 1, true)
+    else
+        GameTooltip:AddLine("Left click to open settings and choose your features.", 1, 1, 1, true)
+    end
+    if draggable then GameTooltip:AddLine("Drag to move the button.", unpack(A.UI.colors.muted)) end
     GameTooltip:Show()
 end
 

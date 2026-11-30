@@ -18,6 +18,10 @@ local function read(fn, ...)
     if ok and A.Safe(value) then return value end
 end
 
+local function hasLockedItems()
+    return A.IsFeatureEnabled("locked") and next(A.Store.lockedGUIDs) ~= nil
+end
+
 function Protection:WarnOnce(key, message)
     self.warnings = self.warnings or {}
     if self.warnings[key] then return end
@@ -33,7 +37,7 @@ function Protection:CursorGUID()
 end
 
 function Protection:QueueCursorCheck()
-    if self.cursorCheck or self.checkingCursor or self.stopping then return end
+    if self.cursorCheck or self.checkingCursor or self.stopping or not A.IsEnabled() then return end
     -- CURSOR_CHANGED runs inside PickupContainerItem. Clearing there interrupts
     -- a sort's pickup/place sequence. Inspect the live cursor on the next frame;
     -- never carry a queued GUID forward onto a different cursor item.
@@ -53,7 +57,7 @@ function Protection:QueueCursorCheck()
 end
 
 function Protection:ReturnCursor(requested, deleting)
-    if self.returning or not A.IsEnabled() then return false end
+    if self.returning or not A.IsEnabled() or not hasLockedItems() then return false end
     -- Ordinary pickup is also how players drag gear onto their character. Only
     -- return it during a transfer/targeting context or a deletion confirmation.
     -- A Locked mark protects against loss; it must not prevent equipping/use.
@@ -162,7 +166,26 @@ end
 
 -- Locked marks cover every risky context. Outgoing items are reserved at vendors.
 function Protection:GuardsMark(state)
-    return state == "locked" or (A.IsMailMark(state) and A.merchantOpen)
+    return A.IsFeatureEnabled(state) and (state == "locked" or (A.IsMailMark(state) and A.merchantOpen))
+end
+
+function Protection:Hold(itemGUID, state)
+    if not self.holdsAvailable then
+        self:WarnOnce("holds", "Native item holds are unavailable. Check your protected items before completing the action.")
+        return
+    end
+    local location = read(C_Item.GetItemLocation, itemGUID)
+    if not location or read(C_Item.DoesItemExist, location) ~= true
+        or guid(read(C_Item.GetItemGUID, location)) ~= itemGUID or read(C_Item.IsLocked, location) ~= false then return end
+    -- Record ownership first because locking can synchronously emit events.
+    -- An old release callback cannot discard this new acquisition.
+    if self.releases then self.releases[itemGUID] = nil end
+    self.held[itemGUID] = true
+    local ok = pcall(C_Item.LockItem, location)
+    if not ok or read(C_Item.IsLocked, location) ~= true then
+        self.held[itemGUID] = nil
+        self:WarnOnce(itemGUID, "Could not hold an item marked " .. A.states[state] .. ". Check it before completing the action.")
+    end
 end
 
 function Protection:SyncHolds()
@@ -171,37 +194,23 @@ function Protection:SyncHolds()
     if self.syncing or self.releasing then return end
     self.syncing = true
     local enabled = A.IsEnabled() and not self.stopping
-    local risk = enabled and self:RiskyContext()
+    local risk = enabled and (hasLockedItems() or (A.merchantOpen and A.MailFeaturesEnabled())) and self:RiskyContext()
     self.holdsAvailable = C_Item and type(C_Item.GetItemLocation) == "function"
         and type(C_Item.DoesItemExist) == "function" and type(C_Item.IsLocked) == "function"
         and type(C_Item.LockItem) == "function" and type(C_Item.UnlockItemByGUID) == "function" or false
     for heldGUID in pairs(self.held) do
         if not risk or not self:GuardsMark(A.Store:Get(heldGUID)) then self:Release(heldGUID) end
     end
-    if enabled and risk then
-        for itemGUID, mark in pairs(A.char.marks) do
-            if self:GuardsMark(mark.state) and (mark.state == "locked" or (A.inventory and A.inventory[itemGUID])) then
-                if self.holdsAvailable then
-                    local location = read(C_Item.GetItemLocation, itemGUID)
-                    if location and read(C_Item.DoesItemExist, location) == true
-                        and guid(read(C_Item.GetItemGUID, location)) == itemGUID then
-                        if read(C_Item.IsLocked, location) == false then
-                            -- Set ownership before potentially synchronous events.
-                            -- Invalidate an earlier release check so its callback
-                            -- cannot discard this new hold after a context opens.
-                            if self.releases then self.releases[itemGUID] = nil end
-                            self.held[itemGUID] = true
-                            local ok = pcall(C_Item.LockItem, location)
-                            if not ok or read(C_Item.IsLocked, location) ~= true then
-                                self.held[itemGUID] = nil
-                                self:WarnOnce(itemGUID, "Could not hold an item marked " .. A.states[mark.state] .. ". Check it before completing the action.")
-                            end
-                        end
-                    end
-                else
-                    self:WarnOnce("holds", "Native item holds are unavailable. Check your protected items before completing the action.")
-                end
-            end
+    if risk and A.IsFeatureEnabled("locked") then
+        -- A Locked item can also be equipped. Its identity outlives the bag snapshot.
+        for itemGUID in pairs(A.Store.lockedGUIDs) do self:Hold(itemGUID, "locked") end
+    end
+    if risk and A.merchantOpen and A.MailFeaturesEnabled() and A.inventory then
+        -- Outgoing reservations only need current inventory, independent of how
+        -- many thousands of stacks the character has already mailed or sold.
+        for itemGUID in pairs(A.inventory) do
+            local state = A.Store:Get(itemGUID)
+            if A.IsMailMark(state) then self:Hold(itemGUID, state) end
         end
     end
     self.syncing = false
@@ -213,7 +222,7 @@ function Protection:TooltipGUID(fn, index)
 end
 
 function Protection:CheckTrade()
-    if self.checkingTrade or not A.IsEnabled() or not A.tradeOpen or not C_TooltipInfo then return end
+    if self.checkingTrade or not A.IsEnabled() or not hasLockedItems() or not A.tradeOpen or not C_TooltipInfo then return end
     -- Inspect outgoing slots, including the enchant slot. Cancellation is a
     -- request to the client, not proof that a trade has already been prevented.
     for slot = 1, (MAX_TRADE_ITEMS or 7) do
@@ -230,7 +239,7 @@ function Protection:CheckTrade()
 end
 
 function Protection:CheckMail()
-    if self.checkingMail or not A.IsEnabled() or not A.mailOpen or not C_TooltipInfo then return end
+    if self.checkingMail or not A.IsEnabled() or not hasLockedItems() or not A.mailOpen or not C_TooltipInfo then return end
     self.checkingMail = true
     local limit = ATTACHMENTS_MAX_SEND or 12
     -- Rescan after each removal in case the client shifts attachment indexes.
@@ -269,11 +278,27 @@ function Protection:BuybackItems()
     return items, count
 end
 
+-- A mark resumed mid-visit must not buy back items sold while it was paused.
+-- Keep other marks' recovery history and outstanding requests intact.
+function Protection:BaselineBuybackMark(state)
+    if not self.historicalBuyback then return end
+    local items = self:BuybackItems()
+    if not items then self.historicalBuyback = nil; return end
+    for itemGUID, index in pairs(items) do
+        local saved = A.char.marks[itemGUID]
+        if saved and saved.state == state then self.historicalBuyback[itemGUID] = index end
+    end
+end
+
+local function protectsAtMerchant()
+    return A.IsEnabled() and (A.IsFeatureEnabled("locked") or A.MailFeaturesEnabled())
+end
+
 function Protection:ObserveBulkSales()
     if self.observingBulk or not C_MerchantFrame or type(C_MerchantFrame.SellAllJunkItems) ~= "function" then return end
     self.observingBulk = true
     hooksecurefunc(C_MerchantFrame, "SellAllJunkItems", function()
-        if not A.IsEnabled() then return end
+        if not protectsAtMerchant() then return end
         -- A seller can repeat this call with a backoff while its earlier sales settle.
         local now = GetTime()
         self.bulkSaleUntil = now + (self.bulkSaleUntil and self.bulkSaleUntil > now and 2 or .6)
@@ -288,7 +313,7 @@ function Protection:MerchantOpened()
     self.buybackAttempts = {}
     -- Existing buyback entries may predate this session. Never spend money to
     -- retrieve historical items just because their old GUID mark still exists.
-    self.historicalBuyback = self:BuybackItems()
+    if protectsAtMerchant() then self.historicalBuyback = self:BuybackItems() end
 end
 
 function Protection:MerchantClosed()
@@ -313,6 +338,7 @@ end
 
 function Protection:CheckBuyback()
     if self.restoring or self.buybackStopped or self.stopping or not A.CanAct() or not A.merchantOpen then return end
+    if not self.buybackPending and not protectsAtMerchant() then return end
     local items, count = self:BuybackItems()
     if not items then
         if self.buybackPending then

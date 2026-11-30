@@ -42,10 +42,18 @@ class ReleaseMetadataTests(unittest.TestCase):
             with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, "plain versions"):
                 release.read_release(self.root, tag)
 
-    def test_core_version_must_match_the_tagged_manifest(self):
-        self.write("Core.lua", 'A.version = "0.9.0"\n')
-        with self.assertRaisesRegex(ValueError, "Version mismatch"):
-            release.read_release(self.root, "1.0.0")
+    def test_release_uses_the_same_manifest_as_the_client(self):
+        self.write("Core.lua", 'A.version = C_AddOns.GetAddOnMetadata(addonName, "Version")\n')
+        self.write("BagMarks.toc", "## Version: 1.5.0\nCore.lua\n")
+        self.write("CHANGELOG.md", "## 1.5.0\n\nNew release\n")
+        self.assertEqual(release.read_release(self.root, "1.5.0")[0], "1.5.0")
+
+    def test_runtime_manifest_paths_are_ordered_and_safe_to_package(self):
+        scripts = "## Notes: BagMarks\r\nsrc/core/Main.lua\r\n# Earlier.lua\r\nsrc/ui/Panel.lua\r\n"
+        self.assertEqual(release.manifest_scripts(scripts), ["src/core/Main.lua", "src/ui/Panel.lua"])
+        for addition in ("src/core/main.lua", "../Sibling.lua", "src/core/../../tests/run.lua", "/tmp/Other.lua", "tests/mock.lua"):
+            with self.subTest(path=addition), self.assertRaises(ValueError):
+                release.manifest_scripts(scripts + addition)
 
     def test_readme_content_does_not_supply_release_metadata(self):
         for text in ("# BagMarks\n\nCtrl + Shift + Right Click an item.\n",

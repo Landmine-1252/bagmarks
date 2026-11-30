@@ -2,10 +2,11 @@
 -- Modules share state through A; Blizzard's named entry points use globals.
 local addonName, A = ...
 A.name = addonName
-A.version = "1.1.1"
+A.version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version") or "unknown"
 -- SavedVariables format version, independent of the addon release number.
-A.schema = 9
+A.schema = 10
 A.states = { locked = "Locked", junk = "Junk", mail = "Mail", disenchant = "Disenchant" }
+A.markOrder = { "locked", "junk", "mail", "disenchant" }
 
 function A.IsMailMark(state)
     return state == "mail" or state == "disenchant"
@@ -17,7 +18,7 @@ A.defaults = {
     enabled = true, minimap = true, tooltips = true, overlays = true, iconSize = "corner",
     modifier = "CTRL-SHIFT", mouseButton = "RightButton", markingAction = "menu",
     autoFillRecipient = true, autoAttachMail = true, autoSellJunk = false, theme = "Colorful", angle = 220,
-    rememberItemTypes = false,
+    rememberItemTypes = true, -- Only explicitly saved item rules apply.
 }
 A.mode = false -- Intentionally session-only, to avoid surprising right clicks after login.
 
@@ -38,8 +39,21 @@ end
 
 -- Native protection and explicit mouse marks can run in combat. CanAct adds
 -- the combat restriction for helpers, marking mode and keyboard shortcuts.
+function A.IsFeatureEnabled(state)
+    return A.db and A.db.features[state] == true
+end
+
+function A.MailFeaturesEnabled()
+    return A.IsFeatureEnabled("mail") or A.IsFeatureEnabled("disenchant")
+end
+
+function A.AnyFeatureEnabled()
+    local features = A.db and A.db.features
+    return features and (features.locked or features.junk or features.mail or features.disenchant)
+end
+
 function A.IsEnabled()
-    return A.db and A.db.enabled and not A.readOnly and A.API.available
+    return A.db and A.db.enabled and not A.readOnly and A.API.available and A.AnyFeatureEnabled()
 end
 
 function A.CanAct()
@@ -60,25 +74,49 @@ function A.Refresh()
 end
 
 function A.ToggleMode()
-    if not A.IsEnabled() then A.Print("Enable BagMarks in /bm first."); return end
+    if not A.IsEnabled() then A.Print("Enable BagMarks and choose at least one mark in /bm."); return end
     if A.InCombat() then A.Print("Item Marking Mode is unavailable during combat."); return end
     A.mode = not A.mode
     A.Refresh()
 end
 
+local function resumeFeatures(state)
+    A.Store:BaselineRules(state)
+    if not A.IsEnabled() then return end
+    A.Bags:InstallHooks()
+    A.Mail:InstallHooks()
+    A.Operations:CreateButtons()
+end
+
+function A.SetFeatureEnabled(state, enabled)
+    if A.readOnly or not A.states[state] or type(enabled) ~= "boolean" or A.IsFeatureEnabled(state) == enabled then return end
+    A.db.features[state] = enabled
+    if enabled then
+        if A.merchantOpen and state ~= "junk" then A.Protection:BaselineBuybackMark(state) end
+        resumeFeatures(state)
+    elseif state == "junk" then
+        A.Operations:Cancel(nil, "junk")
+    elseif A.IsMailMark(state) then
+        A.Mail:Pause(state)
+    end
+    if not A.AnyFeatureEnabled() then A.mode = false end
+    A.Settings:RulesChanged()
+    A.Refresh()
+end
+
 function A.SetOption(key, value)
     if A.readOnly then return end
-    if key == "rememberItemTypes" and value and not A.db.rememberItemTypes and next(A.char.itemRules) then
-        A.Store.baselineBeforeRules = true
-        A.Store:RefreshInventory() -- Baseline the copies already in the bags before resuming rules.
-    end
+    local previous = A.db[key]
     if key == "recipient" then A.Store:SetRecipient(value) else A.db[key] = value end
+    if key == "enabled" and value and not previous then
+        resumeFeatures()
+    elseif key == "rememberItemTypes" and value and not previous and A.Store:HasAutomaticMarks() then
+        A.Store:BaselineRules("rememberItemTypes")
+    end
     if key == "enabled" and not value then
         A.mode = false
         A.Operations:Cancel()
-        local settling = A.Mail.settling
-        A.Mail:Close()
-        if settling and SendMailFrame and SendMailFrame:IsVisible() and SendMailFrame_CanSend then SendMailFrame_CanSend() end
+        A.Mail:Pause()
     end
     if key == "autoSellJunk" and not value then A.Operations:CancelAutomatic("junk") end
     if key == "autoAttachMail" and not value then A.Operations:CancelAutomatic("mail") end

@@ -7,7 +7,7 @@ import struct
 import subprocess
 import xml.etree.ElementTree as ET
 from package import texture_sizes
-from release import read_release
+from release import manifest_scripts, read_release
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--luac", default="luac5.1")
@@ -19,26 +19,22 @@ toc = (root / "BagMarks.toc").read_text()
 assert "## Interface: 16001" in toc
 assert "## SavedVariables: BagMarksDB" in toc
 assert "## SavedVariablesPerCharacter: BagMarksCharDB" in toc
-addon_version = re.search(r"^## Version: ([0-9.]+)$", toc, re.MULTILINE)[1]
-assert f'A.version = "{addon_version}"' in (root / "Core.lua").read_text()
-read_release(root)  # Check addon versions and the matching changelog section.
-minimap_code = (root / "Minimap.lua").read_text()
+addon_version, _ = read_release(root)
+runtime = [root / name for name in manifest_scripts(toc)]
+assert set(runtime) == set((root / "src").rglob("*.lua")), "Every src/ Lua file must appear in the TOC"
+assert not list(root.glob("*.lua")), "Keep runtime Lua files under src/"
+code = "\n".join(path.read_text() for path in runtime)
 for callback in re.findall(r"^## AddonCompartment\w*: (\w+)$", toc, re.MULTILINE):
-    assert f"function {callback}(" in minimap_code, callback
-manifest = [line.strip() for line in toc.splitlines() if line.strip() and not line.startswith("#")]
-assert len(manifest) == len(set(manifest))
-for name in manifest:
-    assert (root / name).is_file(), name
-assert set(manifest) == {path.name for path in root.glob("*.lua")}
-for path in sorted(root.glob("*.lua")) + sorted((root / "tests").glob("*.lua")):
+    assert f"function {callback}(" in code, callback
+for path in runtime + sorted((root / "tests").glob("*.lua")):
     subprocess.run([args.luac, "-p", str(path)], check=True)
     source = path.read_text()
-    if path.parent == root:
+    if path in runtime:
         assert not re.search(r"\b(?:SendMail|DeleteCursorItem|RunMacroText|AcceptTrade)\s*\(", source), path
         assert not re.search(r"\bC_Item\.(?:DeleteItem|ConfirmDeleteItem)\s*\(", source), path
         assert not re.search(r"(?:C_Container\.\w+|C_Item\.\w+|ContainerFrameItemButton_OnClick)\s*=", source), path
         assert "SetOverrideBinding" not in source
-for path in list(root.glob("*.lua")) + list(root.rglob("*.md")):
+for path in runtime + list(root.rglob("*.md")):
     assert chr(0x2014) not in path.read_text(), path
 bindings = ET.parse(root / "Bindings.xml").getroot()
 assert bindings.tag == "Bindings"
@@ -47,12 +43,11 @@ expected = {"BAGMARKS_TOGGLE_MODE": "BagMarks_ToggleMarkingMode",
             "BAGMARKS_CYCLE_HOVERED": "BagMarks_CycleHoveredItem"}
 assert len(bindings) == len(registered) == len(expected)
 assert registered.keys() == expected.keys()
-binding_code = (root / "Bindings.lua").read_text()
 for name, callback in expected.items():
     binding = registered[name]
     assert f"{callback}();" in binding.text
-    assert f"function {callback}(" in binding_code
-    assert f"BINDING_NAME_{name}" in binding_code
+    assert f"function {callback}(" in code
+    assert f"BINDING_NAME_{name}" in code
     assert "key" not in binding.attrib, "Shortcuts must start unbound"
 for name, (expected_width, expected_height) in texture_sizes(addon_version).items():
     data = (root / "Media" / f"{name}.tga").read_bytes()

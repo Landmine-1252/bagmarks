@@ -40,6 +40,8 @@ function Diagnostics:Report(itemID)
         "ProtectionRevision=" .. value(A.protectionRevision),
         "Client=" .. value(read(GetBuildInfo)) .. "; combat=" .. value(A.InCombat()),
         "Enabled=" .. value(A.IsEnabled()) .. "; readOnly=" .. value(A.readOnly) .. "; itemAPI=" .. value(A.API.available),
+        "Features: Locked=" .. value(A.IsFeatureEnabled("locked")) .. ", Junk=" .. value(A.IsFeatureEnabled("junk"))
+            .. ", Mail=" .. value(A.IsFeatureEnabled("mail")) .. ", Disenchant=" .. value(A.IsFeatureEnabled("disenchant")),
         "MarkingMode=" .. value(A.mode) .. "; gestureActive=" .. value(read(A.Interaction.Active, A.Interaction)),
         "Controls=" .. A.Interaction:Hint(),
         "Theme=" .. value(A.db.theme) .. "; markSize=" .. value(A.MarkSize())
@@ -56,6 +58,7 @@ function Diagnostics:Report(itemID)
         "CursorProtection: pending=" .. value(A.Protection.cursorCheck ~= nil)
             .. ", checks=" .. value(A.Protection.cursorChecks or 0) .. ", returns=" .. value(A.Protection.cursorReturns or 0),
         "AutoSell=" .. value(A.db.autoSellJunk) .. "; rememberItemTypes=" .. value(A.db.rememberItemTypes)
+            .. "; autoMarkMaterials=" .. value(A.char.autoMarkMaterials)
             .. "; mailAutofill=" .. value(A.db.autoFillRecipient)
             .. "; mailAutoAttach=" .. value(A.db.autoAttachMail)
             .. "; recipientConfigured=" .. value(A.char.recipient ~= "" or next(A.db.mailRoutes) ~= nil or next(A.db.itemRecipients) ~= nil),
@@ -77,7 +80,7 @@ function Diagnostics:Report(itemID)
 
     local items = {}
     for _, item in pairs(A.API:Scan(true)) do
-        if (itemID and item.itemID == itemID) or (not itemID and A.Store:Get(item.guid)) then
+        if (itemID and item.itemID == itemID) or (not itemID and A.char.marks[item.guid]) then
             items[#items + 1] = item
         end
     end
@@ -92,6 +95,8 @@ function Diagnostics:Report(itemID)
     for index = 1, math.min(#items, 40) do
         local item = items[index]
         local state = A.Store:Get(item.guid)
+        local saved = A.char.marks[item.guid]
+        local label = A.states[state] or (saved and (A.states[saved.state] .. " (paused)")) or "Normal"
         local owned = A.Protection.held[item.guid] == true
         local release = A.Protection.releases and A.Protection.releases[item.guid]
         local nativeHeld = C_Item and read(C_Item.IsLocked, item.location)
@@ -102,6 +107,7 @@ function Diagnostics:Report(itemID)
         if matches then lookupReusable = read(A.API.IsReusable, A.API, lookup) end
         local reason
         if release then reason = "Unlock requested; the client has not confirmed the item is free."
+        elseif not A.IsEnabled() or (saved and not state) then reason = "BagMarks actions for this item are paused."
         elseif A.IsMailMark(state) and A.merchantOpen then reason = "Merchant protection reserves this stack for mailing."
         elseif state ~= "locked" then reason = owned and "Owned hold awaiting release." or "This mark permits ordinary item use."
         elseif A.Protection.syncing then reason = "Protection synchronization is active."
@@ -113,7 +119,7 @@ function Diagnostics:Report(itemID)
         elseif nativeHeld ~= false then reason = "Client hold status is unavailable."
         else reason = "Ordinary use, equipping, and inventory movement are allowed by protection." end
         lines[#lines + 1] = "Item " .. item.itemID .. "; bag=" .. item.bag .. "; slot=" .. item.slot
-            .. "; mark=" .. (A.states[state] or "Normal") .. "; review=" .. value(A.char.review[item.guid] == true)
+            .. "; mark=" .. label .. "; review=" .. value(A.char.review[item.guid] == true)
         lines[#lines + 1] = "  " .. reason
         lines[#lines + 1] = "  reusable: slot=" .. value(slotReusable) .. ", lookup=" .. value(lookupReusable)
             .. "; held: native=" .. value(nativeHeld) .. ", owned=" .. value(owned) .. "; busy=" .. value(item.busy)

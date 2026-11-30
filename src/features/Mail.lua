@@ -4,6 +4,11 @@ local _, A = ...
 local Mail = {}
 A.Mail = Mail
 
+function Mail:Available()
+    return A.IsEnabled() and (A.IsFeatureEnabled("mail")
+        or (A.IsFeatureEnabled("disenchant") and A.db.mailRoutes.disenchanter ~= nil))
+end
+
 local function fieldText(edit)
     local value = edit and edit:GetText()
     if A.Safe(value) and type(value) == "string" then return value end
@@ -135,12 +140,25 @@ function Mail:SendPending()
     return self.sending or self.settling ~= nil
 end
 
-function Mail:PlanDraft()
-    if self:SendPending() or A.Settings:EditingMailRoute() or self.reply or SendMailFrame.sendMode == "reply" then return end
-    if not next(A.db.mailRoutes) and not next(A.db.itemRecipients) and A.char.recipient == "" then return end
+local function hasDestinations()
+    local routes = A.db.mailRoutes
+    if A.IsFeatureEnabled("disenchant") and routes.disenchanter then return true end
+    if A.IsFeatureEnabled("mail") then
+        if A.char.recipient ~= "" or next(A.db.itemRecipients) then return true end
+        for key in pairs(routes) do if key ~= "disenchanter" then return true end end
+    end
+    return false
+end
+
+function Mail:NeedsSetup()
+    return fieldText(SendMailNameEditBox) == "" and not hasDestinations()
+end
+
+function Mail:PlanDraft(manual)
+    if not self:Available() or self:SendPending() or A.Settings:EditingMailRoute() or self.reply or SendMailFrame.sendMode == "reply" then return end
     local edit = SendMailNameEditBox
     local current = fieldText(edit)
-    if not current then return end
+    if not current or (current == "" and not hasDestinations()) then return end
     local replaceIdle = self.idleRecipient and current == self.idleRecipient and not hasAttachments()
         and A.db.autoFillRecipient
     if current:find("%S") and not replaceIdle then
@@ -150,11 +168,15 @@ function Mail:PlanDraft()
             current = self.batchRecipient
         end
         self.recipientHandled = true
-        return A.Operations:CollectMail(current)
+        local oneTime
+        if manual and self.typedRecipient == current and A.IsFeatureEnabled("mail") and not hasAttachments() then
+            oneTime = A.MailRoutes:OneTimeRecipient(current)
+        end
+        return A.Operations:CollectMail(current, oneTime)
     end
     if (self.recipientHandled and not replaceIdle) or not A.db.autoFillRecipient or hasAttachments() then return end
     local entries, recipient = A.Operations:CollectMail()
-    recipient = recipient or A.MailRoutes:Fallback()
+    if not recipient and A.IsFeatureEnabled("mail") then recipient = A.MailRoutes:Fallback() end
     if recipient then
         self.recipientHandled = true
         local display = A.MailRoutes:DisplayName(recipient)
@@ -202,7 +224,7 @@ local function fillSubject()
 end
 
 function Mail:QueueDraftUpdate(opening)
-    if not A.mailOpen or not SendMailFrame or not SendMailFrame:IsVisible() then return end
+    if not A.mailOpen or not self:Available() or not SendMailFrame or not SendMailFrame:IsVisible() then return end
     local request = self.pending or {}
     if opening and A.CanAct() and A.db.autoAttachMail then request.attach = true end
     if self.pending and not (request.waitingForSender or request.waitingForSlots or request.waitingForEditor) then return end
@@ -211,7 +233,7 @@ function Mail:QueueDraftUpdate(opening)
     local function update()
         if self.pending ~= request then return end
         self.pending = nil
-        if self.sending or not A.API:ComposeOpen() then return end
+        if self.sending or not self:Available() or not A.API:ComposeOpen() then return end
         -- Returning from Inbox can reset sendMode to "send" while the same
         -- reply recipient and subject are still in the form.
         if SendMailFrame.sendMode == "reply" then self.reply = true end
@@ -241,8 +263,7 @@ function Mail:QueueDraftUpdate(opening)
             return
         end
         if (request.attach or (A.db.autoFillRecipient and not self.recipientHandled))
-            and (A.char.recipient ~= "" or next(A.db.mailRoutes) or next(A.db.itemRecipients))
-            and not A.MailRoutes:PlayerAddress() then
+            and hasDestinations() and not A.MailRoutes:PlayerAddress() then
             -- Resume this opening when the client supplies the sender. No item
             -- has been picked up, and a new or closed draft discards the request.
             request.waitingForSender = true
@@ -266,7 +287,7 @@ end
 function Mail:ResetDraft()
     self.pending, self.provisionalSubject, self.reply = nil, nil, nil
     self.sending, self.submission, self.attached, self.settling = nil, nil, nil, nil
-    self.manualDraft = nil
+    self.manualDraft, self.typedRecipient = nil, nil
     self.batchRecipient, self.batchComplete, self.continueAfterSend, self.idleRecipient = nil, nil, nil, nil
     self.recipientHandled, self.subjectEdited, self.attachAttempted = false, false, false
 end
@@ -276,7 +297,36 @@ function Mail:Close()
     self.sentGUIDs = nil
 end
 
+local function batchIncludes(state)
+    local job = A.Operations.job
+    if not job or job.kind ~= "mail" then return false end
+    for i = job.index, #job.entries do
+        if job.entries[i].state == state then return true end
+    end
+    return false
+end
+
+function Mail:Pause(state)
+    -- New drafts resolve the current features. Only an already captured batch
+    -- containing the paused mark needs stopping while the other feature runs.
+    if state and self:Available() and not batchIncludes(state) then return end
+    A.Operations:Cancel(nil, "mail")
+    local pending = self:SendPending()
+    if pending and self:Available() then
+        -- A surviving mail feature still needs to finish acknowledging a send.
+        self.continueAfterSend = nil
+        local sent = self.settling or self.submission
+        if sent then sent.edited = true end
+        return
+    end
+    self:ResetDraft()
+    -- A preference change leaves the player in charge of the current envelope.
+    self.manualDraft = A.mailOpen or nil
+    if pending and SendMailFrame and SendMailFrame:IsVisible() and SendMailFrame_CanSend then SendMailFrame_CanSend() end
+end
+
 function Mail:Sent()
+    if not self:Available() then return end
     local sent, continue = self.submission, self.continueAfterSend
     if self.settling and not sent then return end
     self:ResetDraft()
@@ -305,17 +355,19 @@ function Mail:InstallHooks()
     -- The controller footer invokes OnClick directly, even on a disabled button.
     local guardedPrompt
     local function guardControllerSend()
+        if not self:Available() then return end
         local footer = SendMailFrame.gamepadFooter
         if not SendMailMailButton or not GAMEPAD_FACE_LEFT or not SEND_LABEL
             or not footer or not footer.GetPromptedBindingToDisplayForKey then return end
         local prompt = footer:GetPromptedBindingToDisplayForKey(GAMEPAD_FACE_LEFT)
         if prompt and prompt ~= guardedPrompt and prompt.AddCondition and prompt.GetFooterBindingLabel
             and prompt:GetFooterBindingLabel() == SEND_LABEL then
-            prompt:AddCondition(function() return not A.IsEnabled() or SendMailMailButton:IsEnabled() end)
+            prompt:AddCondition(function() return not self:Available() or SendMailMailButton:IsEnabled() end)
             guardedPrompt = prompt
         end
     end
     local function composeShown()
+        if not A.IsEnabled() then return end
         guardControllerSend()
         if not A.mailOpen and A.API:MailInteractionActive() == true then self:OpenMailbox()
         else self:QueueDraftUpdate(true) end
@@ -327,10 +379,10 @@ function Mail:InstallHooks()
     end
     if SendMailMailButton then
         SendMailMailButton:HookScript("PreClick", function()
-            if not self:SendPending() then self.submission = captureSubmission() end
+            if self:Available() and not self:SendPending() then self.submission = captureSubmission() end
         end)
         SendMailMailButton:HookScript("OnEnable", function(button)
-            if A.IsEnabled() and self:SendPending() then button:SetEnabled(false) end
+            if self:Available() and self:SendPending() then button:SetEnabled(false) end
         end)
     end
     if type(SendMailFrame.FocusGamepad) == "function" then hooksecurefunc(SendMailFrame, "FocusGamepad", guardControllerSend) end
@@ -342,7 +394,7 @@ function Mail:InstallHooks()
     -- Stop on the player's Send click, even while the server reply is pending.
     if type(SendMailFrame_SendMail) == "function" then
         hooksecurefunc(_G, "SendMailFrame_SendMail", function()
-            if not A.API:ComposeOpen() or self:SendPending() then return end
+            if not self:Available() or not A.API:ComposeOpen() or self:SendPending() then return end
             self.submission = self.submission or captureSubmission()
             self.sending = true
             if SendMailMailButton then SendMailMailButton:SetEnabled(false) end
@@ -355,7 +407,7 @@ function Mail:InstallHooks()
     -- again in a follow-up letter unless the player starts another batch.
     if type(ClickSendMailItemButton) == "function" then
         hooksecurefunc(_G, "ClickSendMailItemButton", function(slot, remove)
-            if self.removingSentSlot then return end
+            if not self:Available() or self.removingSentSlot then return end
             draftEdited()
             if A.Safe(slot) and type(slot) == "number" then
                 if self.attached then self.attached[slot] = nil end
@@ -377,23 +429,49 @@ function Mail:InstallHooks()
             end
         end)
     end
-    SendMailNameEditBox:HookScript("OnTextChanged", function(_, userInput)
-        if userInput then
-            draftEdited()
-            self.recipientHandled, self.idleRecipient, self.batchComplete = true, nil, false
-            if self.pending and self.pending.attach then self.attachAttempted = true end
-            stopAttaching()
-        end
+    local function recipientEdited(text)
+        draftEdited()
+        self.typedRecipient = text
+        self.recipientHandled, self.idleRecipient, self.batchComplete = true, nil, false
+        if self.pending and self.pending.attach then self.attachAttempted = true end
+        stopAttaching()
+        A.Operations:RefreshButtons()
+    end
+    SendMailNameEditBox:HookScript("OnTextChanged", function(edit, userInput)
+        if userInput and self:Available() then recipientEdited(fieldText(edit)) end
     end)
+    -- Blizzard completes names with SetText, which clears the userInput flag.
+    -- Recognize only the native suggestion selected for this recipient field.
+    if AutoCompleteBox and type(AutoCompleteButton_OnClick) == "function" then
+        local function rememberSuggestion(button, context)
+            if not A.mailOpen or AutoCompleteBox.parent ~= SendMailNameEditBox or not self:Available() then return end
+            local info = button and button.nameInfo
+            if not A.Safe(info) or type(info) ~= "table" or not A.Safe(info.name) or type(info.name) ~= "string" then return end
+            local expected = info.name
+            if Ambiguate then expected = Ambiguate(expected, context) end
+            local text = fieldText(SendMailNameEditBox)
+            if text and A.Safe(expected) and text == expected and self.typedRecipient ~= text then recipientEdited(text) end
+        end
+        local function accepted(button) rememberSuggestion(button, "none") end
+        -- Enter invokes the named function. Mouse clicks run the XML-bound script.
+        hooksecurefunc(_G, "AutoCompleteButton_OnClick", accepted)
+        for i = 1, AUTOCOMPLETE_MAX_BUTTONS or 0 do
+            local button = _G["AutoCompleteButton" .. i]
+            if button then button:HookScript("OnClick", accepted) end
+        end
+        SendMailNameEditBox:HookScript("OnChar", function(edit)
+            if AutoCompleteBox:IsShown() then rememberSuggestion(AutoCompleteButton1, edit.autoCompleteContext or "all") end
+        end)
+    end
     SendMailSubjectEditBox:HookScript("OnTextChanged", function(edit, userInput)
-        if userInput then
+        if userInput and self:Available() then
             local sent = draftEdited()
             if sent then sent.editedSubject = fieldText(edit) end
             self.subjectEdited, self.provisionalSubject = true, nil
         end
     end)
     if SendMailBodyEditBox then
-        SendMailBodyEditBox:HookScript("OnTextChanged", function(_, userInput) if userInput then draftEdited() end end)
+        SendMailBodyEditBox:HookScript("OnTextChanged", function(_, userInput) if userInput and self:Available() then draftEdited() end end)
     end
     if SendMailFrame:IsVisible() then composeShown() end
 end

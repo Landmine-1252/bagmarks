@@ -61,7 +61,7 @@ return function(M, A, test, eq, mark)
         A.Slash("debug")
         eq(s.ruleFrame:IsVisible(), true); eq(s.ruleFrame:GetFrameStrata(), "DIALOG")
         eq(d.frame:GetFrameStrata(), "TOOLTIP"); eq(d.frame.toplevel, true); eq(d.frame.raised, true)
-        assert(d.frame.backdrop.bgFile and d.frame.mouse)
+        eq(d.frame.template, "BasicFrameTemplateWithInset"); assert(d.frame.mouse)
         for _, child in ipairs({ d.scroll, d.edit, d.selectAll, d.refresh }) do
             eq(child:GetFrameStrata(), d.frame:GetFrameStrata())
             assert(child:GetFrameLevel() > d.frame:GetFrameLevel())

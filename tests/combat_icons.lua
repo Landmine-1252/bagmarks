@@ -21,6 +21,30 @@ return function(M, A, test, eq, mark)
             info = item and { itemID = item.itemID }, itemLink = item and item.link, _mergedCount = total })
     end
 
+    test("Blizzard bag repaint bursts share one pass while a reused slot updates immediately", function()
+        local keep = mark("Item-Keep", 0, 1, "locked")
+        local buttons = {}
+        for i = 1, 32 do buttons[i] = M.button(0, i) end
+        A.Bags:Discover()
+        GameTooltip:Hide()
+        M.bags[0][1], M.bags[0][2] = nil, keep
+        local reads = M.reads
+        for _ = 1, 5 do ContainerFrameMixin.UpdateItems(M.containers[1]) end
+        A.eventFrame:Fire("OnEvent", "BAG_CONTAINER_UPDATE")
+        eq(M.reads, reads)
+        M.tick(0)
+        eq(M.reads - reads, 32)
+        eq(A.Bags.overlays[buttons[1]].icon:IsShown(), false)
+        eq(A.Bags.overlays[buttons[2]].icon:IsShown(), true)
+
+        ContainerFrameMixin.UpdateItems(M.containers[1])
+        ContainerFrameItemButtonMixin.Initialize(buttons[1], nil, 0, 2)
+        eq(A.Bags.overlays[buttons[1]].icon:IsShown(), true)
+        A.eventFrame:Fire("OnEvent", "TRADE_SHOW")
+        eq(keep.held, true)
+        M.tick(0)
+    end)
+
     test("Shift + Left Click cycles a combat stack and passes other buttons and chords to the game", function()
         local _, button = slot(nil)
         M.bags[0][1].count = 5
@@ -78,7 +102,7 @@ return function(M, A, test, eq, mark)
         A.SetOption("enabled", false); eq(A.Bags.combatInput, nil)
     end)
 
-    test("teaching a combat mark preserves existing copies and unrelated restricted observations", function()
+    test("explicitly remembering a combat mark preserves existing copies and unrelated restricted observations", function()
         local old = mark("Item-Unreadable", 0, 3, "junk", { itemID = 50 })
         A.SetOption("rememberItemTypes", true)
         local stack = M.item("Item-Scroll", 0, 1, { itemID = 211780 })
@@ -88,10 +112,16 @@ return function(M, A, test, eq, mark)
         M.shift, M.mouseFoci = true, { button }; combat()
         old.secretID = M.secret
         A.Bags.combatInput:Fire("OnClick", "LeftButton"); M.menu.choices[3].callback()
-        eq(A.Store:Get(stack.guid), "mail"); eq(A.char.itemRules[211780], "mail")
+        eq(A.Store:Get(stack.guid), "mail"); eq(A.char.itemRules[211780], nil)
+        A.Bags.combatInput:Fire("OnClick", "LeftButton")
+        M.menuButton(M.menu, "Remember for future copies...").callback()
+        A.Settings.ruleSave:Fire("OnClick"); eq(A.char.itemRules[211780], "mail")
         eq(A.char.observed[old.guid].itemID, 50); eq(A.Store:Get(copy.guid), nil)
-        local fresh = M.item("Item-FreshScroll", 0, 4, { itemID = 211780 })
+        local waiting = M.item("Item-WaitingScroll", 0, 4, { itemID = 211780 })
         old.secretID = nil; leaveCombat()
+        eq(A.Store:Get(waiting.guid), nil)
+        local fresh = M.item("Item-FreshScroll", 0, 5, { itemID = 211780 })
+        A.eventFrame:Fire("OnEvent", "BAG_UPDATE_DELAYED"); M.tick(0)
         eq(A.Store:Get(fresh.guid), "mail"); eq(A.Store:Get(copy.guid), nil)
     end)
 
@@ -102,7 +132,8 @@ return function(M, A, test, eq, mark)
         A.db.modifier, A.db.mouseButton, A.db.markingAction = "SHIFT", "LeftButton", "cycle"
         M.shift, M.mouseFoci = true, { button }
         combat(); A.Bags.combatInput:Fire("OnClick", "LeftButton")
-        eq(#M.menu.children, 2); M.menu.children[2].choices[3].callback()
+        eq(#M.menu.checks, 3); M.menu.checks[3].callback()
+        M.menuButton(M.menu, "Mark for Mail").callback()
         eq(A.Store:Get("Item-Second"), "mail"); eq(A.Store:Get("Item-First"), nil)
         button._textOverlay:Hide(); A.Bags.combatDriver:Fire("OnUpdate"); eq(A.Bags.combatInput, nil)
     end)

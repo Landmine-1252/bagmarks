@@ -21,6 +21,169 @@ return function(M, A, test, eq, mark)
         error("Missing address field " .. key)
     end
 
+    test("hiding a focused Mail recipient releases the surviving disenchanter's draft", function()
+        local s = A.Settings
+        A.Store:SetMailRoute("disenchanter", "Weaver")
+        local robe = mark("Item-WeaverRobe", 0, 1, "disenchant")
+        s:Toggle(); s:SelectTab("Mail")
+        s.recipient:SetFocus(); s.recipient:SetText("Tailor")
+        A.eventFrame:Fire("OnEvent", "MAIL_SHOW"); SendMailFrame:Show(); M.tick(1)
+        eq(next(M.attachments), nil)
+        A.SetFeatureEnabled("mail", false); M.tick(1)
+        eq(s.recipient:HasFocus(), false); eq(s:EditingMailRoute(), nil)
+        eq(A.char.recipient, "Tailor"); eq(SendMailNameEditBox:GetText(), "Weaver")
+        eq(M.attachments[1], robe)
+    end)
+
+    test("material marking starts with new loot on the sender who opted in", function()
+        A.Store:SetMailRoute("cloth", "Tailor"); A.Store:SetMailRoute("metal", "Smith")
+        local old = M.item("Item-KeptLinen", 0, 1, { itemID = 2589, class = 7, subclass = 5 })
+        A.Settings.frame:Show(); A.Settings:SelectTab("Mail")
+        local check = A.Settings.markMaterials
+        eq(check:GetChecked(), false); check:SetChecked(true); check:Fire("OnClick")
+        eq(A.char.autoMarkMaterials, true); eq(A.Store:Get(old.guid), nil)
+        A.Settings.frame:Hide()
+        local linen = M.item("Item-NewLinen", 0, 2, { itemID = 2589, class = 7, subclass = 5 })
+        local ore = M.item("Item-NewOre", 0, 3, { itemID = 2770, class = 7, subclass = 7 })
+        local pattern = M.item("Item-Pattern", 0, 4, { itemID = 2598, class = 9, subclass = 2 })
+        local herb = M.item("Item-Herb", 0, 5, { itemID = 2447, class = 7, subclass = 9 })
+        event("BAG_UPDATE_DELAYED"); M.tick(0)
+        eq(A.Store:Get(linen.guid), "mail"); eq(A.Store:Get(ore.guid), "mail")
+        eq(A.Store:Get(pattern.guid), nil); eq(A.Store:Get(herb.guid), nil)
+        openDraft(); eq(SendMailNameEditBox:GetText(), "Tailor"); eq(M.attachments[1], linen)
+        clickSend(); success(); eq(SendMailNameEditBox:GetText(), "Smith"); eq(M.attachments[1], ore)
+        eq(M.bags[0][1], old)
+        A.Store:Initialize(); eq(A.char.autoMarkMaterials, true)
+        BagMarksCharDB = nil; A.Store:Initialize()
+        eq(A.char.autoMarkMaterials, false); eq(A.db.mailRoutes.cloth, "Tailor-Realm")
+    end)
+
+    test("a typed one-time recipient can receive unassigned Mail without setting up a route", function()
+        M.regionalNames, M.playerName = true, "Aster Smith"
+        local item = stack(1, 2589, 7, 5)
+        local junk = stack(2, 2770, 7, 7, "junk")
+        local gear = stack(3, 6238, 4, 1, "disenchant")
+        openDraft()
+        local button = A.Operations.mailButton
+        eq(button:GetText(), "Set up mail")
+        button:Fire("OnClick")
+        eq(A.Settings.selectedTab, "Mail")
+        A.Settings.frame:Hide()
+        for _, to in ipairs({ "Aster", "Aster Smith", "Broken||Link", "Nera Vale-???", "Aster Smith-OtherRealm" }) do
+            SendMailNameEditBox:SetText(to); SendMailNameEditBox:Fire("OnTextChanged", true)
+            button:Fire("OnClick"); M.tick(1)
+            eq(next(M.attachments), nil)
+        end
+        SendMailNameEditBox:SetText("Another Recipient") -- A different addon replaced the player's edit.
+        button:Fire("OnClick"); M.tick(1); eq(next(M.attachments), nil)
+        SendMailNameEditBox:SetText("Nera Vale"); SendMailNameEditBox:Fire("OnTextChanged", true)
+        eq(button:GetText(), "Attach Marked Items")
+        event("MAIL_SEND_INFO_UPDATE"); M.tick(1); eq(next(M.attachments), nil)
+        button:Fire("OnClick"); M.tick(1)
+        eq(M.attachments[1], item); eq(M.attachments[2], nil)
+        eq(M.bags[0][2], junk); eq(M.bags[0][3], gear)
+        eq(next(A.db.mailRoutes), nil); eq(next(A.db.itemRecipients), nil); eq(A.char.recipient, "")
+        local later = stack(4, 4306, 7, 5)
+        clickSend(); success()
+        eq(next(M.attachments), nil); eq(M.bags[0][4], later); eq(SendMailNameEditBox:GetText(), "")
+    end)
+
+    for _, gesture in ipairs({ "click", "enter", "inline" }) do
+        test("a Blizzard autocomplete " .. gesture .. " can address one letter", function()
+            M.regionalNames, M.playerName = true, "Aster Smith"
+            local item = stack(1, 2589, 7, 5)
+            openDraft()
+            local edit = SendMailNameEditBox
+            edit:SetText("Ner"); edit:Fire("OnTextChanged", true)
+            AutoCompleteBox.parent, AutoCompleteBox.selectedIndex = edit, 2
+            AutoCompleteButton1.nameInfo = { name = "Nera Lake" }
+            AutoCompleteButton2.nameInfo = { name = "Nera Vale" }
+            AutoCompleteBox:Show()
+            local function choose()
+                if gesture == "click" then AutoCompleteButton2:Fire("OnClick", "LeftButton")
+                elseif gesture == "enter" then edit:Fire("OnEnterPressed")
+                else edit:Fire("OnChar", "r") end
+            end
+            choose()
+            eq(A.Mail.typedRecipient, gesture == "inline" and "Nera Lake" or "Nera Vale")
+            edit:SetText("Someone Else")
+            A.Operations.mailButton:Fire("OnClick"); M.tick(1)
+            eq(next(M.attachments), nil)
+            AutoCompleteBox:Show(); choose()
+            A.Operations.mailButton:Fire("OnClick"); M.tick(1)
+            eq(M.attachments[1], item)
+            eq(#M.delivered, 0)
+            AutoCompleteBox:Hide(); AutoCompleteBox.parent = nil
+        end)
+    end
+
+    test("a manually addressed letter uses assigned stacks first and never redirects another route", function()
+        A.SetOption("autoFillRecipient", false)
+        A.Store:SetMailRoute("cloth", "Tailor"); A.Store:SetMailRoute("metal", "Smith")
+        local linen = stack(1, 2589, 7, 5)
+        local ore = stack(2, 2770, 7, 7)
+        local unassigned = stack(3, 6238, 4, 1)
+        local unknown = stack(4, 8831, 7, 9); unknown.missingClass = true
+        openDraft()
+        SendMailNameEditBox:SetText("Tailor"); SendMailNameEditBox:Fire("OnTextChanged", true)
+        local button = A.Operations.mailButton
+        button:Fire("OnClick"); M.tick(1)
+        eq(M.attachments[1], linen); eq(M.attachments[2], nil)
+        button:Fire("OnClick"); M.tick(1)
+        eq(M.attachments[2], nil); eq(M.bags[0][3], unassigned)
+        clickSend(); success()
+        SendMailNameEditBox:SetText("Other"); SendMailNameEditBox:Fire("OnTextChanged", true)
+        button:Fire("OnClick"); M.tick(1)
+        eq(M.attachments[1], unassigned); eq(M.bags[0][2], ore); eq(M.bags[0][4], unknown)
+    end)
+
+    for _, change in ipairs({ "new item route", "different To field" }) do
+        test("a one-time pickup rechecks the destination after " .. change, function()
+            local ore = stack(1, 2770, 7, 7)
+            openDraft()
+            SendMailNameEditBox:SetText("Friend"); SendMailNameEditBox:Fire("OnTextChanged", true)
+            local pickup = C_Container.PickupContainerItem
+            C_Container.PickupContainerItem = function(...)
+                pickup(...)
+                if change == "new item route" then A.Store:SetMailRoute("metal", "Smith")
+                else SendMailNameEditBox:SetText("Someone Else") end
+            end
+            A.Operations.mailButton:Fire("OnClick"); M.tick(1)
+            C_Container.PickupContainerItem = pickup
+            eq(M.cursor, nil); eq(M.bags[0][1], ore); eq(next(M.attachments), nil)
+        end)
+    end
+
+    test("material marking respects exact recipients, sender identity and explicit future marks", function()
+        M.bags[0] = {} -- A readable, empty backpack before enabling the rule.
+        A.Store:SetMailRoute("cloth", "Tailor")
+        A.Store:SetMailRoute("metal", "Sender")
+        A.Store:SetMailRoute(2589, "Sender")
+        A.Store:SetAutoMarkMaterials(true); A.SetOption("rememberItemTypes", true)
+        A.Store:SetTypeRule(4306, "junk")
+        local linen = M.item("Item-Linen", 0, 1, { itemID = 2589, class = 7, subclass = 5 })
+        local ore = M.item("Item-Ore", 0, 2, { itemID = 2770, class = 7, subclass = 7 })
+        local silk = M.item("Item-Silk", 0, 3, { itemID = 4306, class = 7, subclass = 5 })
+        event("BAG_UPDATE_DELAYED"); M.tick(0)
+        eq(A.Store:Get(linen.guid), nil); eq(A.Store:Get(ore.guid), nil); eq(A.Store:Get(silk.guid), "junk")
+        A.Store:SetMailRoute(2589, "Bank")
+        linen.count = linen.count + 1; event("BAG_UPDATE_DELAYED"); M.tick(0)
+        eq(A.Store:Get(linen.guid), "mail")
+        eq(A.MailRoutes:Tooltip(linen.itemID), "Mail to Bank (Item rule)")
+    end)
+
+    test("material marking waits for classification and never invents a category from an item name", function()
+        M.bags[0] = {}
+        A.Store:SetMailRoute("metal", "Smith")
+        A.Store:SetAutoMarkMaterials(true)
+        local ore = M.item("Item-Ore", 0, 1, { itemID = 2770, class = 7, subclass = 7, missingClass = true })
+        event("BAG_UPDATE_DELAYED"); M.tick(0)
+        eq(A.Store:Get(ore.guid), nil)
+        ore.missingClass = nil
+        event("ITEM_DATA_LOAD_RESULT", ore.itemID, true); M.tick(0)
+        eq(A.Store:Get(ore.guid), "mail")
+    end)
+
     test("material recipients share letters by address and advance only after successful send", function()
         A.Store:SetMailRoute("cloth", "Tailor"); A.Store:SetMailRoute("metal", "Smith")
         A.Store:SetMailRoute("leather", "Tailor"); A.Store:SetMailRoute("herbs", "Herbalist")
@@ -217,6 +380,27 @@ return function(M, A, test, eq, mark)
         M.attachments[2] = existing
         openDraft(); A.Operations:AttachMail(); M.tick(1)
         eq(SendMailNameEditBox:GetText(), ""); eq(M.attachments[2], existing); eq(M.bags[0][1], linen)
+    end)
+
+    test("removing three of five automatically marked stacks sends only two and keeps the rest for later", function()
+        M.bags[0] = {} -- The empty backpack has finished loading before the rule is saved.
+        A.Store:SetMailRoute("cloth", "Tailor")
+        A.Store:SetTypeRule(2589, "mail")
+        local linen = {}
+        for slot = 1, 5 do
+            linen[slot] = M.item("Item-KeepSome" .. slot, 0, slot, { itemID = 2589, class = 7, subclass = 5 })
+        end
+        event("BAG_UPDATE_DELAYED"); M.tick(0)
+        openDraft()
+        for slot = 1, 5 do eq(M.attachments[slot], linen[slot]) end
+        for slot = 3, 5 do ClickSendMailItemButton(slot, true) end
+        eq(M.attachments[1], linen[1]); eq(M.attachments[2], linen[2]); eq(#M.attachments, 2)
+        clickSend(); success()
+        eq(next(M.attachments), nil); eq(A.Operations.job, nil)
+        for slot = 3, 5 do
+            assert(A.API:Find(linen[slot].guid)); eq(A.Store:Get(linen[slot].guid), "mail")
+        end
+        eq(A.char.itemRules[2589], "mail")
     end)
 
     test("removing a stack or editing To while attaching requires an explicit new batch", function()
@@ -494,6 +678,7 @@ return function(M, A, test, eq, mark)
 
     test("rules show paused marks and the current destination from the mail resolver", function()
         local s, id = A.Settings, 2589
+        A.SetOption("rememberItemTypes", false)
         local cloth = M.item("Item-RoutingPreview", 0, 1, { itemID = id, name = "Linen Cloth", class = 7, subclass = 5 })
         A.Store:SetTypeRule(id, "mail"); s:OpenItemRoutes()
         local row = s.ruleRows[1]
@@ -502,7 +687,7 @@ return function(M, A, test, eq, mark)
             eq(row.itemID, id); eq(row.address:GetText(), name)
             eq(row.source:GetText(), source and ("(" .. source .. ")") or "")
         end
-        assert(s.pageDetail:GetText():find("Automatic marks are paused.", 1, true))
+        assert(s.pageDetail:GetText():find("Future marks are paused.", 1, true))
         assert(s.pageDetail:GetText():find("items you mark for mail", 1, true))
         destination("No recipient set")
         A.Store:SetMailRoute("bank", "Oak"); destination("Oak", "Account default")
@@ -519,7 +704,7 @@ return function(M, A, test, eq, mark)
         A.SetOption("rememberItemTypes", true)
         assert(not s.pageDetail:GetText():find("paused", 1, true)); eq(row.mark:GetText(), "Mail")
         s:SelectTab("General"); A.SetOption("rememberItemTypes", false); s:SelectTab("Item rules")
-        assert(s.pageDetail:GetText():find("Turn them on in General.", 1, true))
+        assert(s.pageDetail:GetText():find("Apply saved item rules in General", 1, true))
     end)
 
     test("item rules search, page, and replace uncached IDs without resetting the edit in progress", function()

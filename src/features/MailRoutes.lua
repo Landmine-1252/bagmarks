@@ -172,11 +172,34 @@ function Routes:MatchesToField(text, address)
     return namesEqual(text, self:DisplayName(address))
 end
 
-local function deliverable(name, label)
-    if not name then return nil, "No recipient set" end
+local function isPlayer(name)
     local player = Routes:PlayerAddress()
-    if not player then return nil, "Character unavailable", name end
-    if namesEqual(Routes:DisplayName(name), Routes:DisplayName(player)) then return nil, "Keep on this character", name end
+    if player then return namesEqual(Routes:DisplayName(name), Routes:DisplayName(player)) end
+end
+
+-- A one-letter destination must be a complete, readable character name.
+-- Only the server can confirm delivery when the player clicks Send.
+function Routes:OneTimeRecipient(text)
+    if type(text) ~= "string" or text == "" or #text > 100 or text:find("[%c|]") then return end
+    local name, realm = text:match("^([^-]+)%-(.+)$")
+    name = name or text
+    if name:find("[%p%d]") then return end
+    -- Normalized server suffixes can include digits, apostrophes, and
+    -- non-ASCII letters. Reject markup, repeated separators and punctuation.
+    if realm and (realm:find("[^%w'\128-\255%-]") or realm:find("^%-") or realm:find("%-$")
+        or realm:find("--", 1, true)) then return end
+    if not name:match("^%S+ %S+$") and (regionalNames() or not name:match("^%S+$")) then return end
+    local address = self:Qualify(text)
+    if address and isPlayer(address) == false then return address end
+end
+
+local function deliverable(name, label)
+    -- The fourth result allows only genuinely unassigned Mail in a one-time
+    -- letter. Unknown data and routes to the sender must remain in the bags.
+    if not name then return nil, "No recipient set", nil, true end
+    local own = isPlayer(name)
+    if own == nil then return nil, "Character unavailable", name end
+    if own then return nil, "Keep on this character", name end
     return name, label
 end
 
@@ -206,6 +229,37 @@ local function hasClassRoutes(routes)
     return false
 end
 
+local function itemCategory(itemID)
+    local classes = Enum and Enum.ItemClass
+    local ok, _, _, _, _, _, class, subclass = pcall(C_Item and C_Item.GetItemInfoInstant, itemID)
+    if classes and classes.Tradegoods and classes.Recipe and ok and A.Safe(class) and type(class) == "number"
+        and A.Safe(subclass) and type(subclass) == "number" then return class, subclass end
+end
+
+local function materialRoute(itemID, class, subclass, routes)
+    local material = class == Enum.ItemClass.Tradegoods and materialsBySubclass[subclass]
+    if material and routes[material.key] then return material.key end
+    if routes.cooking and otherCookingReagents[itemID] then return "cooking" end
+end
+
+-- Only an assigned material category can opt a newly acquired stack into Mail.
+-- Exact recipients still determine where that stack goes, including holding it
+-- on this character. A nil decision waits for item data or the sender's name.
+function Routes:ShouldMarkMaterial(itemID)
+    local routes = A.db.mailRoutes
+    local configured = false
+    for _, material in ipairs(self.materials) do
+        if routes[material.key] then configured = true; break end
+    end
+    if not configured then return false end
+    local class, subclass = itemCategory(itemID)
+    if not class then return nil end
+    local key = materialRoute(itemID, class, subclass, routes)
+    if not key then return false end
+    local own = isPlayer(A.db.itemRecipients[itemID] or routes[key])
+    if own ~= nil then return not own end
+end
+
 function Routes:Resolve(itemID, state)
     local routes = A.db.mailRoutes
     if state == "disenchant" then
@@ -221,20 +275,13 @@ function Routes:Resolve(itemID, state)
     if profession then return recipeDestination(profession) end
     if not hasClassRoutes(routes) then return self:Fallback() end
 
-    local classes = Enum and Enum.ItemClass
-    local ok, _, _, _, _, _, class, subclass = pcall(C_Item and C_Item.GetItemInfoInstant, itemID)
-    if not classes or not classes.Tradegoods or not classes.Recipe or not ok or not A.Safe(class) or type(class) ~= "number"
-        or not A.Safe(subclass) or type(subclass) ~= "number" then return nil, "Item category unknown" end
-    if class == classes.Recipe and recipesBySubclass[subclass] then
+    local class, subclass = itemCategory(itemID)
+    if not class then return nil, "Item category unknown" end
+    if class == Enum.ItemClass.Recipe and recipesBySubclass[subclass] then
         return recipeDestination(recipesBySubclass[subclass])
     end
-    if class == classes.Tradegoods then
-        local material = materialsBySubclass[subclass]
-        if material and routes[material.key] then return deliverable(routes[material.key], material.label) end
-    end
-    if routes.cooking and otherCookingReagents[itemID] then
-        return deliverable(routes.cooking, "Cooking")
-    end
+    local key = materialRoute(itemID, class, subclass, routes)
+    if key then return deliverable(routes[key], self.labels[key]) end
     return self:Fallback()
 end
 

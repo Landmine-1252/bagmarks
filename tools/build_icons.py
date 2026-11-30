@@ -201,14 +201,6 @@ def color_masks(media):
 if __name__ == "__main__":
     media = ROOT / "Media"
     media.mkdir(exist_ok=True)
-    # Toggle track and thumb share one atlas to keep the control crisp at UI scale.
-    atlas = Image.new("RGBA", (64 * SCALE, 32 * SCALE))
-    draw = ImageDraw.Draw(atlas)
-    draw.rounded_rectangle((0, 0, 32 * SCALE - 1, 16 * SCALE - 1), 8 * SCALE, fill="white")
-    draw.ellipse((32 * SCALE, 0, 48 * SCALE - 1, 16 * SCALE - 1), fill="white")
-    draw.line([(x * SCALE, y * SCALE) for x, y in ((51, 6), (56, 10.5), (61, 6))],
-              fill="white", width=2 * SCALE, joint="curve")
-    atlas.resize((64, 32), Image.Resampling.LANCZOS).save(media / "Toggle.tga", compression=None)
     color_masks(media)
     for name in ("Lock", "Junk", "Mail", "Disenchant"):
         icon(name).save(media / f"{name}.tga", compression=None)

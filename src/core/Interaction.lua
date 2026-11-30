@@ -61,8 +61,13 @@ function Interaction:Cycle(owner, item)
         return
     end
     -- Match the menu order: the first marking click protects an unmarked item.
-    local nextState = { normal = "locked", locked = "junk", junk = "mail", mail = "disenchant", disenchant = false }
-    A.Store:Set(item, nextState[A.Store:Get(item.guid) or "normal"] or nil)
+    local current = A.Store:Get(item.guid)
+    local passed = current == nil
+    for _, state in ipairs(A.markOrder) do
+        if passed and A.IsFeatureEnabled(state) then A.Store:Set(item, state); return end
+        if state == current then passed = true end
+    end
+    A.Store:Set(item, nil)
 end
 
 function Interaction:Mark(owner, item)

@@ -8,6 +8,8 @@ local function newFrame(kind, name, parent, template)
         scripts = {}, hooks = {}, width = 36, height = 36, enabled = true }, Frame)
     M.frames[#M.frames + 1] = f
     if name then _G[name] = f end
+    if template == "UIPanelButtonTemplate" then f.caption = newFrame("FontString", nil, f) end
+    if template == "UICheckButtonTemplate" then f.Text = newFrame("FontString", nil, f) end
     if template == "BasicFrameTemplateWithInset" then f.TitleText = newFrame("FontString", nil, f) end
     if template == "InputBoxInstructionsTemplate" then f.Instructions = newFrame("FontString", nil, f) end
     if template == "PanelTopTabButtonTemplate" then
@@ -117,6 +119,10 @@ function Frame:SetVertexColor(...) self.color = { ... } end
 function Frame:SetColorTexture(...) self.color = { ... } end
 function Frame:SetDesaturated(value) self.desaturated = value end
 function Frame:SetHighlightTexture(value) self.highlight = value end
+function Frame:LockHighlight() self.highlightLocked = true end
+function Frame:UnlockHighlight() self.highlightLocked = false end
+function Frame:SetHitRectInsets(...) self.hitRectInsets = { ... } end
+function Frame:SetAtlas(atlas) self.atlas = atlas end
 function Frame:SetAutoFocus(value) self.autoFocus = value end
 function Frame:SetMaxLetters(value) self.maxLetters = value end
 function Frame:HasFocus() return self.focus end
@@ -182,6 +188,25 @@ SendMailFrame = newFrame("Frame", "SendMailFrame", UIParent)
 function SendMailFrame:FocusGamepad() end
 SendMailFrame:Hide()
 SendMailNameEditBox = newFrame("EditBox", "SendMailNameEditBox", SendMailFrame)
+-- The native suggestions use SetText even when the player selects a name.
+-- Enter looks up the named function. XML binds mouse clicks to the original.
+AutoCompleteBox = newFrame("Frame", "AutoCompleteBox", UIParent)
+AutoCompleteBox:Hide()
+AUTOCOMPLETE_MAX_BUTTONS = 2
+function AutoCompleteButton_OnClick(button)
+    AutoCompleteBox:Hide()
+    AutoCompleteBox.parent:SetText(button.nameInfo.name)
+end
+for i = 1, AUTOCOMPLETE_MAX_BUTTONS do
+    local button = newFrame("Button", "AutoCompleteButton" .. i, AutoCompleteBox)
+    button:SetScript("OnClick", AutoCompleteButton_OnClick)
+end
+SendMailNameEditBox:SetScript("OnEnterPressed", function()
+    AutoCompleteButton_OnClick(_G["AutoCompleteButton" .. AutoCompleteBox.selectedIndex])
+end)
+SendMailNameEditBox:SetScript("OnChar", function(edit)
+    if AutoCompleteBox:IsShown() and AutoCompleteBox.parent == edit then edit:SetText(AutoCompleteButton1.nameInfo.name) end
+end)
 SendMailSubjectEditBox = newFrame("EditBox", "SendMailSubjectEditBox", SendMailFrame)
 SendMailBodyEditBox = newFrame("EditBox", "SendMailBodyEditBox", SendMailFrame)
 SendMailMailButton = newFrame("Button", "SendMailMailButton", SendMailFrame)
@@ -205,16 +230,27 @@ end }
 C_Bank = { FetchPurchasedBankTabData = function(bankType)
     return { { ID = bankType == 0 and 6 or 15 } }
 end }
+C_AddOns = { GetAddOnMetadata = function(name, key)
+    for line in io.lines(name .. ".toc") do
+        local value = line:match("^## " .. key .. ": (.+)$")
+        if value then return value end
+    end
+end }
 C_MerchantFrame = { SellAllJunkItems = function() if M.bulkSale then M.bulkSale() end end }
 ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
 local function at(bag, slot) return M.bags[bag] and M.bags[bag][slot] end
+function GetInventoryItemID(unit, slot)
+    assert(unit == "player")
+    return M.bags[slot - 19] and 4498 or nil
+end
 C_Container = {
+    ContainerIDToInventoryID = function(bag) return 19 + bag end,
     GetBackpackSellJunkDisabled = function() return M.excludedBags[0] or false end,
     GetBagSlotFlag = function(bag, flag)
         assert(bag ~= 0 and flag == Enum.BagSlotFlags.ExcludeJunkSell)
         return M.excludedBags[bag] or false
     end,
-    GetContainerNumSlots = function(bag) return M.bags[bag] and 32 or 0 end,
+    GetContainerNumSlots = function(bag) return M.bags[bag] and not (M.loadingBags and M.loadingBags[bag]) and 32 or 0 end,
     GetContainerItemInfo = function(bag, slot)
         M.reads = (M.reads or 0) + 1
         local i = at(bag, slot)
@@ -528,7 +564,7 @@ Settings = {
     RegisterAddOnCategory = function(category) M.category = category end,
 }
 local function menuDescription(owner)
-    local root = { choices = {}, children = {}, owner = owner }
+    local root = { choices = {}, checks = {}, children = {}, owner = owner }
     function root:CreateTitle(text) self.title = text end
     function root:SetScrollMode(height) self.scrollHeight = height end
     function root:CreateRadio(text, selected, callback)
@@ -536,6 +572,13 @@ local function menuDescription(owner)
         function option:AddInitializer(fn) self.initializer = fn end
         self.choices[#self.choices + 1] = option
         return option
+    end
+    function root:SetEnabled(value) self.enabled = value end
+    function root:CreateCheckbox(text, selected, callback)
+        local check = menuDescription(self.owner)
+        check.text, check.selected, check.callback = text, selected, callback
+        self.checks[#self.checks + 1] = check
+        return check
     end
     function root:CreateButton(text, callback)
         local child = menuDescription(self.owner)
@@ -550,6 +593,10 @@ MenuUtil = { CreateContextMenu = function(owner, generator)
     generator(owner, root)
     M.menu = root
 end }
+function M.menuButton(menu, text)
+    for _, child in ipairs(menu.children) do if child.text == text then return child end end
+    error("Missing menu button: " .. text)
+end
 M.tooltipCallbacks = {}
 TooltipDataProcessor = { AddTooltipPostCall = function(_, callback) M.tooltipCallbacks[#M.tooltipCallbacks + 1] = callback end }
 function hooksecurefunc(object, method, callback)
@@ -638,6 +685,7 @@ function M.ellesmereButton(bag, slot, list)
 end
 
 function M.reset(A)
+    M.loadingBags = {}
     M.playerName, M.playerSurname, M.regionalNames, M.realm = nil, nil, nil, nil
     M.requestedItems = {}
     M.A, M.bags, M.info, M.attachments, M.messages, M.sold, M.timers = A, {}, {}, {}, {}, {}, {}
@@ -680,13 +728,15 @@ function M.reset(A)
     A.Bindings.history = {}
     A.Settings.bindingAction = A.Bindings.action
     A.Bindings:StopCapture()
+    A.Settings:Create()
     A.Settings.frame:Hide()
     if A.Settings.ruleFrame then A.Settings.ruleFrame:Hide() end
     A.Settings.rulesQueued, A.Settings.requestedRuleItems = nil, {}
-    A.Settings.clearRuleFilters:Fire("OnClick")
+    if A.Settings.clearRuleFilters then A.Settings.clearRuleFilters:Fire("OnClick") end
     A.Settings:SelectTab("General")
     if A.Diagnostics.frame then A.Diagnostics.frame:Hide() end
     MerchantFrame:Hide(); SendMailFrame:Hide(); BankFrame:Hide()
+    MerchantFrame.selectedTab = 1
     SendMailNameEditBox:SetText("")
     SendMailSubjectEditBox:SetText("")
     SendMailBodyEditBox:SetText(""); SendMailMailButton:SetEnabled(false)

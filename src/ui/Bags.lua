@@ -40,14 +40,14 @@ function Bags:Click(overlay, mouseButton)
     elseif item and shown and shown.total then
         A.Print("This group includes a Locked stack. Use the BagMarks menu to choose an individual stack, or switch to an unmerged bag view.")
     elseif item and A.Store:Get(item.guid) == "locked" then
-        A.Print("Locked. Close the merchant, mail, trade, or auction window and finish item targeting to use or equip this item. Clear the mark before selling, mailing, trading, or deleting it.")
+        A.Print("Locked. Clear its mark to transfer this item, or close the interaction to use or equip it.")
     end
 end
 
 -- The native split handler runs on the bag button itself. Capture the selected
 -- click above the hovered slot. Prepare fixed mouse masks outside lockdown.
 function Bags:CreateCombatInput()
-    if self.combatDriver or A.InCombat() then return end
+    if self.combatDriver or A.InCombat() or not A.IsEnabled() then return end
     local driver = CreateFrame("Frame", nil, UIParent)
     driver:Hide()
     self.combatDriver, self.combatInputs = driver, {}
@@ -182,7 +182,7 @@ function Bags:Layout(button, overlay)
 end
 
 function Bags:Attach(button, force)
-    if not button or (button.IsForbidden and button:IsForbidden()) then return end
+    if not A.IsEnabled() or not button or (button.IsForbidden and button:IsForbidden()) then return end
     local overlay = self.overlays[button]
     if A.InCombat() then
         self.combatSlots[button] = true
@@ -325,8 +325,8 @@ function Bags:Tooltip(tooltip)
         local label = A.IsMailMark(state) and A.MailRoutes:Tooltip(item.itemID, state) or A.states[state]
         tooltip:AddLine("BagMarks: " .. (mixed and "Mixed marks" or label or "Normal")
             .. " (" .. count .. " stacks)", 1, .82, .3)
-        tooltip:AddLine("Use your marking shortcut to choose one stack. Each stack keeps its own mark.", 1, 1, 1, true)
-        if hasLocked then tooltip:AddLine("Includes a Locked stack. Use and equip normally. Clear its mark before selling, mailing, trading, or deleting it.", 1, .72, .3, true) end
+        tooltip:AddLine("Use your marking shortcut to choose stacks.", 1, 1, 1, true)
+        if hasLocked then tooltip:AddLine("Includes a Locked stack. Clear its mark before transferring it.", 1, .72, .3, true) end
         return
     end
     if state then
@@ -334,12 +334,13 @@ function Bags:Tooltip(tooltip)
         local label = A.IsMailMark(state) and A.MailRoutes:Tooltip(item.itemID, state) or A.states[state]
         tooltip:AddLine("BagMarks: " .. label, color[1], color[2], color[3])
         if state == "locked" then
-            tooltip:AddLine("Use and equip normally while Locked. Consumables can still be consumed.", 1, .72, .3, true)
-            tooltip:AddLine("Clear the mark before selling, mailing, trading, or deleting this item.", 1, .72, .3, true)
-            tooltip:AddLine("Some direct game actions can bypass addon protection.", 1, .72, .3, true)
+            tooltip:AddLine("Use and equip normally. Clear this mark to sell, mail, trade, or delete.", 1, .82, .5, true)
+        elseif state == "junk" and not A.char.review[item.guid] then
+            local detail = A.db.autoSellJunk and "Sells automatically at a merchant when eligible." or "Review at a merchant with Sell Marked Junk."
+            tooltip:AddLine(detail, 1, .82, .5, true)
         end
     end
-    if A.char.review[item.guid] then
+    if A.char.review[item.guid] and (state or not A.char.marks[item.guid]) then
         tooltip:AddLine("Stack changed. Reapply a mark to allow BagMarks helpers.", 1, .72, .3, true)
     end
 end
@@ -356,7 +357,9 @@ function Bags:InstallHooks()
         end
     end
     hook("bag-init", ContainerFrameItemButtonMixin, "Initialize", function(button) self:Attach(button, true) end)
-    hook("bag-update", ContainerFrameMixin, "UpdateItems", function() self:Discover(); self:Refresh() end)
+    -- Several Blizzard containers can repaint in one frame. Share the bag
+    -- event's queued refresh while keeping individual slot reuse synchronous.
+    hook("bag-update", ContainerFrameMixin, "UpdateItems", function() A.QueueRefresh() end)
     hook("bank-item", BankPanelItemButtonMixin, "Refresh", function(button) self:Attach(button, true) end)
     if not self.hooks.tooltip and TooltipDataProcessor and Enum and Enum.TooltipDataType then
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip) self:Tooltip(tooltip) end)

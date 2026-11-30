@@ -3,6 +3,7 @@
 local _, A = ...
 local API = {}
 A.API = API
+local readableFields = { "itemID", "stackCount", "isLocked", "isBound", "hasNoValue", "hyperlink", "quality" }
 
 function API:Initialize()
     self.available = C_Container and C_Container.GetContainerItemInfo
@@ -23,7 +24,7 @@ function API:Read(bag, slot, allowCombat)
     if not ok or not A.Safe(info) then return nil, true end
     if info == nil then return end -- The client reports an empty slot.
     if type(info) ~= "table" then return nil, true end
-    for _, key in ipairs({ "itemID", "stackCount", "isLocked", "isBound", "hasNoValue", "hyperlink", "quality" }) do
+    for _, key in ipairs(readableFields) do
         if not A.Safe(info[key]) then return nil, true end
     end
     if type(info.itemID) ~= "number" or type(info.stackCount) ~= "number" or info.stackCount < 1 then return nil, true end
@@ -66,6 +67,19 @@ function API:BagIDs(includeBank)
     return ids
 end
 
+-- A loading bag can report the same zero slots as an unequipped bag. At
+-- opt-in, check the player's actual bag equipment independently of slot data.
+function API:HasCarriedBag(bag)
+    if bag == Enum.BagIndex.Backpack then return true end
+    if not C_Container.ContainerIDToInventoryID or not GetInventoryItemID then return end
+    local ok, slot = pcall(C_Container.ContainerIDToInventoryID, bag)
+    if not ok or not A.Safe(slot) then return true end
+    if type(slot) ~= "number" then return false end
+    local read, id = pcall(GetInventoryItemID, "player", slot)
+    if not read or not A.Safe(id) then return true end -- Keep the first readable contents as the baseline.
+    return type(id) == "number" and id > 0
+end
+
 function API:Scan(includeBank, forMark)
     -- Only a complete bag can confirm that an unseen GUID has left. Keep
     -- readable items from a partially loaded bag available to callers.
@@ -87,9 +101,67 @@ function API:Scan(includeBank, forMark)
     return items, scope
 end
 
-function API:Find(guid, includeBank, forMark)
+local carriedBags
+function API:IsCarriedBag(bag)
+    if not carriedBags then
+        local bags = self:BagIDs(false)
+        if #bags == 0 then return false end
+        carriedBags = {}
+        for _, id in ipairs(bags) do carriedBags[id] = true end
+    end
+    return carriedBags[bag] == true
+end
+
+function API:SameStackGroup(item, candidate)
+    return item.link ~= nil and candidate.itemID == item.itemID and candidate.link == item.link
+        and (candidate.bag == item.bag or (self:IsCarriedBag(item.bag) and self:IsCarriedBag(candidate.bag)))
+end
+
+-- Group previews share an index until the inventory snapshot changes. Explicit
+-- choices read the live inventory and sort physical stacks in bag/slot order.
+local groupIndexes = setmetatable({}, { __mode = "k" })
+function API:MatchingStacks(item, fresh, ordered)
+    local matches = {}
+    if not item or type(item.link) ~= "string" or item.link == "" then return matches end
+    local candidates
+    if fresh then
+        candidates = self:Scan(not self:IsCarriedBag(item.bag), true)
+    elseif A.inventory then
+        local byItemID = groupIndexes[A.inventory]
+        if not byItemID then
+            byItemID = {}
+            groupIndexes[A.inventory] = byItemID
+            for _, copy in pairs(A.inventory) do
+                local family = byItemID[copy.itemID]
+                if not family then family = {}; byItemID[copy.itemID] = family end
+                family[#family + 1] = copy
+            end
+        end
+        candidates = byItemID[item.itemID]
+    end
+    if candidates then
+        for _, copy in pairs(candidates) do
+            if self:SameStackGroup(item, copy) then matches[#matches + 1] = copy end
+        end
+    end
+    if fresh or ordered then
+        table.sort(matches, function(a, b) return a.bag == b.bag and a.slot < b.slot or a.bag < b.bag end)
+    end
+    return matches
+end
+
+function API:Find(guid, includeBank, forMark, hint)
     -- Menus and queues can outlive a bag sort. Resolve the GUID again instead
     -- of trusting the location captured when the user started the action.
+    if hint and hint.guid == guid then
+        for _, bag in ipairs(self:BagIDs(includeBank)) do
+            if bag == hint.bag then
+                local current = self:Read(bag, hint.slot, forMark)
+                if current and current.guid == guid then return current end
+                break
+            end
+        end
+    end
     local items = self:Scan(includeBank, forMark)
     return items[guid]
 end

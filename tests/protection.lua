@@ -320,7 +320,7 @@ return function(M, A, test, eq, mark)
     test("other sellers using slot use or pickup leave Mail items available for the next draft", function()
         A.char.recipient = "Bankalt-Realm"
         local first = mark("Item-First", 0, 1, "mail", { itemID = 17056 })
-        A.SetOption("rememberItemTypes", true); A.Store:Set(A.API:Read(0, 1), "mail")
+        A.Store:SetTypeRule(first.itemID, "mail")
         local second = M.item("Item-Later", 0, 2, { itemID = 17056 })
         local foreign = mark("Item-Foreign", 0, 3, "mail", { held = true, itemID = 301 })
         openMerchant(); eq(first.held, true); eq(second.held, true); eq(A.Protection.held[foreign.guid], nil)

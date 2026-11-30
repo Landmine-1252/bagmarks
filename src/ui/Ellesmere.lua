@@ -7,16 +7,11 @@ A.Ellesmere = Ellesmere
 -- EUI_Bags.RegisterItemOverlayIcon is Ellesmere's public integration point.
 -- Its render data is temporary (the bank reuses one table), so keep only our
 -- own copy of primitive slot metadata. Never write state or scripts onto EUI.
-local function carried(bag)
-    for _, id in ipairs(A.API:BagIDs(false)) do
-        if bag == id then return true end
-    end
-    return false
-end
-
 function Ellesmere:Paint(button, data)
     if not button or (button.IsForbidden and button:IsForbidden()) then return end
-    local shown = { host = button._textOverlay or button }
+    local shown = self.slots[button] or {}
+    shown.host = button._textOverlay or button
+    shown.bag, shown.slot, shown.itemID, shown.link, shown.total = nil, nil, nil, nil, nil
     if A.Safe(data) and type(data) == "table" and A.Safe(data.info) and type(data.info) == "table" then
         local bag, slot, itemID = data.bag, data.slot, data.info.itemID
         if A.Safe(bag) and A.Safe(slot) and A.Safe(itemID)
@@ -28,9 +23,8 @@ function Ellesmere:Paint(button, data)
             end
         end
     end
-    -- Replace the record even for an empty/invalid render. Keeping an older
-    -- record would leave a recycled row pointing at the previous item.
     self.slots[button] = shown
+    if not A.IsEnabled() then return end
     if A.InCombat() then
         if A.Bags.overlays[button] then A.Bags:Update(button) end
         return -- Discovery attaches newly created slots after combat.
@@ -41,35 +35,18 @@ end
 
 function Ellesmere:Read(button, forDisplay)
     local shown = self.slots[button]
-    if not shown or not shown.itemID or (not carried(shown.bag) and not A.bankOpen) then return end
+    if not shown or not shown.itemID or (not A.API:IsCarriedBag(shown.bag) and not A.bankOpen) then return end
     -- A recycled button may have been reassigned before its next painter call.
-    if button.GetBagID and button:GetBagID() ~= shown.bag then return end
-    if button.GetID and button:GetID() ~= shown.slot then return end
+    local bag = button.GetBagID and button:GetBagID()
+    local slot = button.GetID and button:GetID()
+    if not A.Safe(bag) or not A.Safe(slot) then return end
+    if button.GetBagID and bag ~= shown.bag or button.GetID and slot ~= shown.slot then return end
     local item = A.API:Read(shown.bag, shown.slot, forDisplay)
     if item and item.itemID == shown.itemID and (not shown.link or item.link == shown.link) then return item end
 end
 
-function Ellesmere:GroupItems(item, fresh)
-    if not item or not item.link then return {} end
-    local items = fresh and A.API:Scan(true, true) or A.inventory or {}
-    local inBags, matches = carried(item.bag), {}
-    for _, candidate in pairs(items) do
-        -- Ellesmere groups matching links, not every variant of an item ID.
-        -- Bank groups stay within the represented tab; bag groups span carried bags.
-        if candidate.itemID == item.itemID and candidate.link == item.link
-            and (candidate.bag == item.bag or (inBags and carried(candidate.bag))) then
-            matches[#matches + 1] = candidate
-        end
-    end
-    table.sort(matches, function(a, b)
-        if a.bag == b.bag then return a.slot < b.slot end
-        return a.bag < b.bag
-    end)
-    return matches
-end
-
 function Ellesmere:GroupState(button, item)
-    local items = self:GroupItems(item, false)
+    local items = A.API:MatchingStacks(item, false)
     local state, same, total = nil, true, 0
     local hasLocked = item and A.Store:Get(item.guid) == "locked" or false
     for i, candidate in ipairs(items) do
@@ -94,12 +71,14 @@ function Ellesmere:GroupState(button, item)
 end
 
 function Ellesmere:OpenGroup(button, item)
-    local items = self:GroupItems(item, true)
-    if #items == 0 then
-        A.Print("Those stacks are no longer available. Reopen the bags and try again.")
+    local items = A.API:MatchingStacks(item, true)
+    local total = 0
+    for _, stack in ipairs(items) do total = total + stack.count end
+    if #items == 0 or total ~= self.slots[button].total then
+        A.Print("Those stacks are still updating. Reopen their menu when the bag settles.")
         return
     end
-    -- Even in cycle mode a combined button needs an explicit per-GUID choice.
+    -- A combined row has no single physical stack to preselect.
     A.UI:ItemMenu(button, item, items)
 end
 

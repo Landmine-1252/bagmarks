@@ -2,10 +2,14 @@ assert(_VERSION == "Lua 5.1", "Run the mocked suite with Lua 5.1")
 local M = dofile("tests/mock.lua")
 local A = {}
 for line in io.lines("BagMarks.toc") do
-    if line:match("%.lua$") then assert(loadfile(line))("BagMarks", A) end
+    local script = line:match("^%s*([^#%s].-%.lua)%s*$")
+    if script then assert(loadfile(script))("BagMarks", A) end
 end
 A.eventFrame:Fire("OnEvent", "ADDON_LOADED", "BagMarks")
 M.tick(0)
+assert(M.category and not A.Settings.frame, "Register with Blizzard Settings without building the settings window at login")
+assert(not A.Hover.driver, "Create the pointer badge when marking mode is first used")
+A.eventFrame:Fire("OnEvent", "ITEM_DATA_LOAD_RESULT", 2589, true)
 local passed = 0
 local function eq(actual, expected, message)
     assert(actual == expected, (message or "mismatch") .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual))
@@ -47,10 +51,61 @@ local function paintEllesmere(button, total)
 end
 
 test("clean login, defaults and Blizzard settings registration", function()
+    eq(A.version, C_AddOns.GetAddOnMetadata("BagMarks", "Version"))
     eq(A.db.theme, "Colorful"); eq(A.db.modifier, "CTRL-SHIFT"); eq(A.Bindings:Text(), "Unbound")
     eq(A.Interaction:Hint(), "Ctrl + Shift + Right Click: Open mark menu")
     eq(A.mode, false); eq(M.category.name, "BagMarks")
     eq(SLASH_BAGMARKS1, "/bagmarks"); eq(SLASH_BAGMARKS2, "/bm")
+end)
+
+test("unrelated item metadata and bag layout events do not read closed bags", function()
+    M.item("Item-Carried", 0, 1)
+    A.eventFrame:Fire("OnEvent", "BAG_UPDATE_DELAYED"); M.tick(0)
+    local reads = M.reads
+    for i = 1, 10 do
+        A.eventFrame:Fire("OnEvent", "ITEM_DATA_LOAD_RESULT", 50000 + i, true)
+        A.eventFrame:Fire("OnEvent", "BAG_CONTAINER_UPDATE")
+        M.tick(0)
+    end
+    eq(M.reads, reads)
+end)
+
+test("an inventory change takes priority over a pending layout update", function()
+    M.item("Item-Loot", 0, 1)
+    local reads = M.reads
+    A.eventFrame:Fire("OnEvent", "BAG_OPEN", 0)
+    for _ = 1, 5 do A.eventFrame:Fire("OnEvent", "BAG_UPDATE_DELAYED") end
+    A.eventFrame:Fire("OnEvent", "BAG_CONTAINER_UPDATE")
+    M.tick(0)
+    eq(M.reads - reads, 32)
+    assert(A.inventory["Item-Loot"])
+end)
+
+test("a partial bag can finish loading from an item data event", function()
+    local stack = M.item("Item-Loading", 0, 1, { secretID = M.secret })
+    A.eventFrame:Fire("OnEvent", "BAG_UPDATE_DELAYED"); M.tick(0)
+    eq(A.inventory[stack.guid], nil)
+    stack.secretID = nil
+    A.eventFrame:Fire("OnEvent", "ITEM_DATA_LOAD_RESULT", stack.itemID, true); M.tick(0)
+    assert(A.inventory[stack.guid])
+end)
+
+test("an idle merchant does not repaint helpers until its tab changes", function()
+    MerchantFrame:Show()
+    A.eventFrame:Fire("OnEvent", "MERCHANT_SHOW"); M.tick(0)
+    A.eventFrame:Fire("OnUpdate", .3)
+    local calls, refresh = 0, A.Operations.RefreshButtons
+    A.Operations.RefreshButtons = function(ops)
+        calls = calls + 1
+        return refresh(ops)
+    end
+    for _ = 1, 10 do A.eventFrame:Fire("OnUpdate", .3) end
+    eq(calls, 0)
+    MerchantFrame.selectedTab = 2
+    A.eventFrame:Fire("OnUpdate", .3)
+    A.Operations.RefreshButtons = refresh
+    eq(calls, 1)
+    eq(A.Operations.sellButton:IsEnabled(), false)
 end)
 
 test("all marks are mutually exclusive and clearable", function()
@@ -310,14 +365,19 @@ test("Ellesmere grouped clicks choose a GUID even with cycle mode enabled", func
     A.SetOption("markingAction", "cycle"); M.ctrl, M.shift = true, true; A.Bags:Refresh()
     local overlay = A.Bags.overlays[button]
     overlay:Fire("OnClick", "RightButton")
-    eq(A.Store:Get("Item-A"), nil); eq(#M.menu.children, 2)
-    M.menu.children[2].choices[1].callback()
+    eq(A.Store:Get("Item-A"), nil); eq(#M.menu.checks, 3)
+    eq(M.menu.checks[1].selected(), false); eq(M.menu.checks[2].selected(), false)
+    eq(M.menuButton(M.menu, "Lock").enabled(), false)
+    M.menu.checks[3].callback(); M.menuButton(M.menu, "Lock").callback()
     eq(A.Store:Get("Item-A"), nil); eq(A.Store:Get("Item-B"), "locked")
     eq(overlay.icon:IsShown(), false, "mixed group must not appear fully Locked")
     GameTooltip:SetOwner(button); GameTooltip:SetBagItem(0, 1)
     assert(GameTooltip.lines[1]:find("Mixed marks")); assert(GameTooltip.lines[3]:find("Locked"))
-    M.menu.children[1].choices[1].callback(); assert(overlay.icon:IsShown())
-    M.menu.children[2].choices[5].callback(); eq(overlay.icon:IsShown(), false)
+    overlay:Fire("OnClick", "RightButton"); M.menu.checks[1].callback()
+    M.menuButton(M.menu, "Lock").callback(); assert(overlay.icon:IsShown())
+    overlay:Fire("OnClick", "RightButton")
+    M.menuButton(M.menu, "Backpack, slot 2 (7) - Locked").choices[5].callback()
+    eq(overlay.icon:IsShown(), false)
     eq(A.Store:Get("Item-A"), "locked"); eq(A.Store:Get("Item-B"), nil)
 end)
 
@@ -329,10 +389,11 @@ test("Ellesmere grouped choices follow moved GUIDs and exclude variants and bank
     M.item("Item-Bank", 6, 1); A.bankOpen = true; A.Store:RefreshInventory()
     local button = M.ellesmereButton(0, 1); paintEllesmere(button, 2)
     M.ctrl, M.shift = true, true; A.Bags:Refresh(); A.Bags.overlays[button]:Fire("OnClick", "RightButton")
-    eq(#M.menu.children, 2)
+    eq(#M.menu.checks, 3)
+    M.menu.checks[2].callback()
     M.bags[0][3], M.bags[0][1] = one, nil
     M.item("Item-Replacement", 0, 1)
-    M.menu.children[1].choices[2].callback()
+    M.menuButton(M.menu, "Mark as Junk").callback()
     eq(A.Store:Get("Item-A"), "junk"); eq(A.Store:Get("Item-Replacement"), nil)
     eq(A.Store:Get("Item-Variant"), nil); eq(A.Store:Get("Item-Bank"), nil)
 end)
@@ -356,10 +417,14 @@ test("Ellesmere selected marks feed sale and mail helpers without Locked copies"
     for i = 1, 3 do M.item("Item-" .. i, 0, i) end
     A.Store:RefreshInventory()
     local button = M.ellesmereButton(0, 1); paintEllesmere(button, 3)
-    M.ctrl, M.shift = true, true; A.Bags:Refresh(); A.Bags.overlays[button]:Fire("OnClick", "RightButton")
-    M.menu.children[1].choices[2].callback()
-    M.menu.children[2].choices[1].callback()
-    M.menu.children[3].choices[3].callback()
+    M.ctrl, M.shift = true, true; A.Bags:Refresh()
+    local overlay = A.Bags.overlays[button]
+    overlay:Fire("OnClick", "RightButton")
+    M.menu.checks[2].callback(); M.menuButton(M.menu, "Mark as Junk").callback()
+    overlay:Fire("OnClick", "RightButton")
+    M.menu.checks[3].callback(); M.menuButton(M.menu, "Lock").callback()
+    overlay:Fire("OnClick", "RightButton")
+    M.menu.checks[3].callback(); M.menuButton(M.menu, "Mark for Mail").callback()
     M.ctrl, M.shift = false, false; merchant(); A.Operations:PreviewJunk(); confirm(); M.tick(1)
     eq(#M.sold, 1); eq(M.sold[1], "Item-1")
     A.char.recipient = "Bankalt-Realm"
@@ -377,7 +442,100 @@ test("Ellesmere grouped menus scroll and unchanged discovery does not poll GUIDs
     for _ = 1, 20 do A.Bags:Discover() end
     eq(M.reads, reads)
     M.ctrl, M.shift = true, true; A.Bags:Refresh(); A.Bags.overlays[button]:Fire("OnClick", "RightButton")
-    eq(#M.menu.children, 12); eq(M.menu.scrollHeight, 300)
+    local list = M.menuButton(M.menu, "Individual stacks (12)")
+    eq(#list.checks, 12); assert(list.scrollHeight); eq(M.menu.scrollHeight, nil)
+    M.menu.checks[1].callback()
+    eq(list.checks[12].selected(), true)
+    M.menuButton(M.menu, "Mark for Mail").callback()
+    eq(A.Store:Get("Item-12"), "mail")
+end)
+
+test("an incomplete Ellesmere group waits for its missing stack before selecting all", function()
+    M.ellesmere(); A.Bags:InstallHooks()
+    M.item("Item-One", 0, 1)
+    local second = M.item("Item-Two", 0, 2, { secretID = M.secret })
+    local button = M.ellesmereButton(0, 1); paintEllesmere(button, 2)
+    M.ctrl, M.shift = true, true; A.Bags:Refresh()
+    local overlay = A.Bags.overlays[button]
+    overlay:Fire("OnClick", "RightButton")
+    eq(M.menu, nil); assert(M.messages[#M.messages]:find("still updating", 1, true))
+    second.secretID = nil
+    overlay:Fire("OnClick", "RightButton"); eq(#M.menu.checks, 3)
+end)
+
+test("a settled single-stack menu avoids full scans and sees pending or combat pickups", function()
+    M.item("Item-Individual", 0, 1)
+    for i = 2, 32 do M.item("Item-Filler" .. i, 0, i, { itemID = i + 200 }) end
+    A.Store:RefreshInventory()
+    local button = M.button(0, 1)
+    for _, inCombat in ipairs({ false, true }) do
+        M.combat = inCombat
+        local before = M.reads
+        A.UI:ItemMenu(button, A.API:Read(0, 1, true))
+        eq(M.reads - before, 1, "only the clicked stack needs to be read")
+    end
+    M.item("Item-Second", 1, 2)
+    A.eventFrame:Fire("OnEvent", "BAG_UPDATE", 1)
+    for _, wait in ipairs({ false, true }) do
+        if wait then A.eventFrame:Fire("OnEvent", "BAG_UPDATE_DELAYED"); M.tick(0) end
+        A.UI:ItemMenu(button, A.API:Read(0, 1, true))
+        eq(#M.menuButton(M.menu, "Choose stacks...").checks, 3)
+    end
+end)
+
+for _, bagUI in ipairs({ "Blizzard", "Ellesmere" }) do
+    test(bagUI .. " checkbox menu chooses two of five stacks and forgets its selection", function()
+        A.SetOption("rememberItemTypes", true)
+        for i = 1, 5 do M.item("Item-Cloth" .. i, 0, i, { itemID = 2589, count = i }) end
+        local grouped = bagUI == "Ellesmere"
+        local button
+        if grouped then
+            M.ellesmere(); A.Bags:InstallHooks()
+            button = M.ellesmereButton(0, 2); paintEllesmere(button, 15)
+        else
+            button = M.button(0, 2); A.Bags:Discover()
+        end
+        M.ctrl, M.shift = true, true; A.Bags:Refresh()
+        local function open()
+            A.Bags.overlays[button]:Fire("OnClick", "RightButton")
+            return grouped and M.menu or M.menuButton(M.menu, "Choose stacks...")
+        end
+        local picker = open()
+        eq(#picker.checks, 6); eq(picker.checks[1].selected(), false)
+        eq(picker.checks[3].text, "Backpack, slot 2 (2) - Unmarked")
+        eq(picker.checks[3].selected(), not grouped)
+        if grouped then picker.checks[3].callback() end
+        picker.checks[5].callback()
+        M.bags[0][2], M.bags[0][3] = M.bags[0][3], M.bags[0][2]
+        M.item("Item-Cloth6", 0, 6, { itemID = 2589, count = 6 })
+        M.menuButton(picker, "Mark for Mail").callback()
+        for i = 1, 6 do eq(A.Store:Get("Item-Cloth" .. i), (i == 2 or i == 4) and "mail" or nil) end
+        eq(A.char.itemRules[2589], nil)
+        if grouped then paintEllesmere(button, 21) end
+        picker = open()
+        eq(picker.checks[5].selected(), false); eq(picker.checks[3].selected(), not grouped)
+        A.Store:SetRecipient("Tailor-Realm")
+        mail(); M.tick(1)
+        eq(M.attachments[1].guid, "Item-Cloth2"); eq(M.attachments[2].guid, "Item-Cloth4"); eq(M.attachments[3], nil)
+    end)
+end
+
+test("Select all toggles eligible stacks and excludes Locked, paused and reviewed copies", function()
+    M.item("Item-1", 0, 1); mark("Item-2", 0, 2, "locked"); mark("Item-3", 0, 3, "junk")
+    M.item("Item-4", 0, 4); M.item("Item-5", 0, 5)
+    A.eventFrame:Fire("OnEvent", "BAG_UPDATE_DELAYED"); M.tick(0)
+    A.SetFeatureEnabled("junk", false); A.char.review["Item-4"] = true
+    A.UI:ItemMenu(M.button(0, 1), A.API:Read(0, 1))
+    local picker = M.menuButton(M.menu, "Choose stacks...")
+    eq(#picker.checks, 3)
+    eq(M.menuButton(picker, "Backpack, slot 3 (1) - Junk (Feature off)").enabled, false)
+    eq(#M.menuButton(picker, "Backpack, slot 4 (1) - Unmarked (Needs review)").choices, 4)
+    local all = picker.checks[1]
+    all.callback(); eq(all.selected(), true)
+    all.callback(); eq(all.selected(), false); eq(M.menuButton(picker, "Mark for Mail").enabled(), false)
+    all.callback(); M.menuButton(picker, "Mark for Mail").callback()
+    eq(A.Store:Get("Item-1"), "mail"); eq(A.Store:Get("Item-2"), "locked")
+    eq(A.char.marks["Item-3"].state, "junk"); eq(A.Store:Get("Item-4"), nil); eq(A.Store:Get("Item-5"), "mail")
 end)
 
 test("native bank pool and reused bag buttons read their current coordinates", function()
@@ -656,7 +814,8 @@ test("upgrading preserves the player's saved Alt shortcut", function()
     BagMarksDB = { schema = 2, modifier = "ALT", mouseButton = "RightButton", markingAction = "menu" }
     A.Store:Initialize()
     eq(A.db.modifier, "ALT")
-    A.Settings:Refresh(); eq(A.Settings.modifier:GetText(), "Alt")
+    A.Settings:Toggle(); A.Settings:SelectTab("Marking")
+    eq(A.Settings.modifier:GetText(), "Alt")
     M.item("Item-A", 0, 1); local button = M.button(0, 1); A.Bags:Discover()
     M.alt = true; A.Bags:Refresh()
     A.Bags.overlays[button]:Fire("OnClick", "RightButton"); eq(M.menu.owner, button)
@@ -918,6 +1077,8 @@ dofile("tests/mail_compose.lua")(M, A, test, eq, mark)
 dofile("tests/mail_characters.lua")(M, A, test, eq, mark)
 dofile("tests/mail_routes.lua")(M, A, test, eq, mark)
 dofile("tests/item_memory.lua")(M, A, test, eq, mark)
+dofile("tests/stack_selection.lua")(M, A, test, eq, mark)
+dofile("tests/features.lua")(M, A, test, eq, mark)
 dofile("tests/autosell.lua")(M, A, test, eq, mark)
 dofile("tests/combat_icons.lua")(M, A, test, eq, mark)
 dofile("tests/hover.lua")(M, A, test, eq, mark)

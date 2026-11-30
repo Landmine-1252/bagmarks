@@ -21,6 +21,54 @@ return function(M, A, test, eq, mark)
         M.tick(0)
     end
 
+    test("turning off Mail leaves the native draft and saved assignments alone", function()
+        A.Store:SetMailRoute("cloth", "Tailor")
+        local linen = stack(1, { itemID = 2589, class = 7, subclass = 5 })
+        openSend()
+        A.SetFeatureEnabled("mail", false)
+        M.tick(1)
+        eq(A.Operations.mailButton:IsShown(), false)
+        eq(M.bags[0][1], linen); eq(next(M.attachments), nil)
+        eq(SendMailNameEditBox:GetText(), ""); eq(A.db.mailRoutes.cloth, "Tailor-Realm")
+        typeText(SendMailNameEditBox, "Friend"); typeText(SendMailBodyEditBox, "Hello")
+        M.attachments[1] = { itemID = 2589, name = "Linen Cloth", count = 10 }
+        event("MAIL_SEND_INFO_UPDATE"); M.tick(1); eq(SendMailSubjectEditBox:GetText(), "")
+        SendMailMailButton:Fire("PreClick"); M.playerSending = true; SendMailFrame_SendMail(); M.playerSending = nil
+        event("MAIL_SEND_SUCCESS"); M.tick(3)
+        eq(M.clearDraftCalls, 0); eq(A.Mail.sending, nil); eq(A.Mail.settling, nil)
+        eq(SendMailNameEditBox:GetText(), "Friend"); eq(SendMailBodyEditBox:GetText(), "Hello")
+        A.SetFeatureEnabled("mail", true); eq(A.Store:Get(linen.guid), "mail")
+    end)
+
+    test("Disenchant alone can prepare its own letter and never fills unrelated Mail recipients", function()
+        A.Store:SetMailRoute("bank", "Bank"); A.Store:SetMailRoute("disenchanter", "Weaver")
+        local ore = stack(1)
+        local robe = mark("Item-Robe", 0, 2, "disenchant")
+        A.SetFeatureEnabled("mail", false)
+        A.Settings.frame:Show(); A.Settings:SelectTab("Mail")
+        eq(A.Settings.disenchanterRow:IsVisible(), true); eq(A.Settings.mailRegular:IsVisible(), false)
+        A.Settings.frame:Hide()
+        openSend(); M.tick(1)
+        eq(M.attachments[1], robe); eq(M.bags[0][1], ore); eq(SendMailNameEditBox:GetText(), "Weaver")
+        M.playerSending = true; SendMailFrame_SendMail(); M.playerSending = nil
+        M.attachments = {}; SendMailNameEditBox:SetText(""); event("MAIL_SEND_SUCCESS"); M.tick(2)
+        eq(SendMailNameEditBox:GetText(), ""); eq(next(M.attachments), nil)
+        A.SetFeatureEnabled("disenchant", false); eq(A.Operations.mailButton:IsVisible(), false)
+    end)
+
+    for _, active in ipairs({ "mail", "disenchant" }) do
+        test("pausing the other mark keeps an in-flight " .. active .. " letter going", function()
+            A.Store:SetMailRoute("disenchanter", "Weaver")
+            local first = mark("Item-First", 0, 1, active)
+            local second = mark("Item-Second", 0, 2, active)
+            openSend(); M.tick(0)
+            eq(M.attachments[1], first); assert(A.Operations.job)
+            A.SetFeatureEnabled(active == "mail" and "disenchant" or "mail", false)
+            M.tick(1)
+            eq(M.attachments[2], second); eq(A.Operations.job, nil)
+        end)
+    end
+
     for _, change in ipairs({ "different cursor", "edited recipient", "occupied attachment", "changed route", "unreadable cursor" }) do
         test("mail rechecks the draft after pickup with " .. change, function()
             local wanted = stack(1, { itemID = 955 })
@@ -322,8 +370,10 @@ return function(M, A, test, eq, mark)
 
     test("automatic and manual attachment settings work independently of recipient autofill", function()
         eq(A.db.autoAttachMail, true)
+        A.Settings.frame:Show(); A.Settings:SelectTab("Mail")
         local check = A.Settings.checks.autoAttachMail
         check:SetChecked(false); check:Fire("OnClick"); A.Store:Initialize(); eq(A.db.autoAttachMail, false)
+        A.Settings.frame:Hide()
         A.db.autoFillRecipient, A.char.recipient = false, "Default-Realm"
         local marked = stack(1, { name = "Copper Ore" })
         openSend(); event("MAIL_SEND_INFO_UPDATE"); M.tick(1)

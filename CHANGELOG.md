@@ -1,5 +1,16 @@
 # BagMarks Changelog
 
+## 1.5.0 - Choose how your bags work
+
+- Turn Locked, Junk, Mail, and Disenchant on or off independently. The item menu and mark cycle follow your choices. Turning a feature off pauses its actions and hides its marks. Re-enable it to use your saved marks and rules again.
+- Mark one stack directly, or use **Choose stacks…** to mark some or all matching stacks at once. Ellesmere combined rows show each physical stack. Selections follow stacks through a sort and check for quantity changes before applying.
+- Choose **Remember for future copies…** to save a recurring mark. Marking, cycling, and clearing individual stacks leave your item rules intact. Existing rules and the setting to pause them carry over.
+- Set Cloth to your tailor or mining materials to your smith, then enable **Mark new materials for Mail** on the character gathering them. Future pickups for those destinations receive a visible Mail mark. The mailbox prepares a draft for one recipient at a time and you click **Send**.
+- For a one-time letter, type a recipient into an empty draft and click **Attach Marked Items**. Assigned stacks take priority. When none match, eligible Mail stacks without a saved destination can go to the address you typed.
+- Choose your features in Blizzard Settings or open `/bm`. The settings window builds detailed controls as you visit them. Mail preferences, item rules, keybindings, and icon themes remain available.
+- Item metadata notifications and bag layout changes avoid unnecessary inventory scans. The addon still checks the live stack before selling, attaching or changing its mark.
+- Settings and marks migrate automatically. Material marking and automatic junk sales start off on a new profile.
+
 ## 1.1.1 - Disenchant mail and colored letter marks
 
 - Mark gear **Disenchant** and choose your **Disenchanter** in Mail settings. At the mailbox, eligible stacks join that character's draft for you to review and send.

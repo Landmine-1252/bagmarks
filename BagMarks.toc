@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: BagMarks
-## Notes: Per-item Locked, Junk, Mail, and Disenchant marks for Blizzard and Ellesmere bags.
+## Notes: Protect gear, sell marked junk, and prepare mail for your alts. Choose the features you use.
 ## Author: BagMarks contributors
-## Version: 1.1.1
+## Version: 1.5.0
 ## SavedVariables: BagMarksDB
 ## SavedVariablesPerCharacter: BagMarksCharDB
 ## OptionalDeps: EllesmereUIBags
@@ -11,23 +11,23 @@
 ## AddonCompartmentFuncOnEnter: BagMarks_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: BagMarks_OnAddonCompartmentLeave
 
-Core.lua
-API.lua
-Interaction.lua
-MailRoutes.lua
-Store.lua
-Protection.lua
-Themes.lua
-UI.lua
-Bags.lua
-Ellesmere.lua
-Hover.lua
-Mail.lua
-Operations.lua
-Bindings.lua
-Settings.lua
-MailSettings.lua
-ItemRules.lua
-Minimap.lua
-Diagnostics.lua
-Main.lua
+src/core/Core.lua
+src/core/API.lua
+src/core/Interaction.lua
+src/features/MailRoutes.lua
+src/core/Store.lua
+src/features/Protection.lua
+src/ui/Themes.lua
+src/ui/UI.lua
+src/ui/Bags.lua
+src/ui/Ellesmere.lua
+src/ui/Hover.lua
+src/features/Mail.lua
+src/features/Operations.lua
+src/ui/Bindings.lua
+src/ui/Settings.lua
+src/ui/MailSettings.lua
+src/ui/ItemRules.lua
+src/ui/Minimap.lua
+src/ui/Diagnostics.lua
+src/core/Main.lua

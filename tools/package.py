@@ -6,6 +6,8 @@ import stat
 import tempfile
 import zipfile
 
+from release import manifest_scripts, manifest_version
+
 ADDON = "BagMarks"
 TIMESTAMP = (2026, 11, 14, 0, 0, 0)  # Reproducible; independent of local file mtimes.
 
@@ -18,7 +20,9 @@ def texture_sizes(version):
     marks = ["Lock", "Junk", "Mail"]
     if version >= (1, 1, 0):
         themes.extend(("Heraldry", "Runic", "Workshop", "Ledger", "Nautical", "Postage"))
-        sizes.update(Border=(32, 32), Circles=(32, 32), Toggle=(64, 32))
+        sizes.update(Border=(32, 32), Circles=(32, 32))
+        if version < (1, 5, 0):
+            sizes["Toggle"] = (64, 32)
     if version >= (1, 1, 1):
         themes.append("Letters")
         marks.append("Disenchant")
@@ -29,15 +33,20 @@ def texture_sizes(version):
 def release_files(root):
     """Ship runtime files and documentation, not the repository or build tools."""
     files = [root / name for name in ("BagMarks.toc", "Bindings.xml", "README.md", "CHANGELOG.md", "LICENSE")]
-    files += list(root.glob("*.lua")) + list((root / "Media").glob("*.tga"))
+    scripts = manifest_scripts((root / "BagMarks.toc").read_text(encoding="utf-8"))
+    files += [root / script for script in scripts]
+    files += list((root / "Media").glob("*.tga"))
     files += list((root / "Media").glob("*.png")) + list((root / "docs").glob("*.md"))
     payload = {}
     for path in sorted(files):
         # Capture source bytes once. The finished archive must match this exact
         # payload, including files added locally before the next commit.
-        if path.is_symlink():
+        relative = path.relative_to(root)
+        if path.is_symlink() or any((root / parent).is_symlink() for parent in relative.parents if parent.parts):
             raise ValueError(f"Release files must not be symlinks: {path}")
-        payload[f"{ADDON}/{path.relative_to(root).as_posix()}"] = path.read_bytes()
+        if not path.is_file():
+            raise ValueError(f"Missing required release files: {relative}")
+        payload[f"{ADDON}/{relative.as_posix()}"] = path.read_bytes()
     return payload
 
 
@@ -73,7 +82,7 @@ def validate_archive(path, expected=None):
                 if not entry.external_attr & 0x10 or entry.file_size:
                     raise ValueError(f"Invalid directory record: {name}")
             else:
-                if len(parts) < 2 or (len(parts) > 2 and parts[1] not in ("Media", "docs")):
+                if len(parts) < 2 or (len(parts) > 2 and parts[1] not in ("src", "Media", "docs")):
                     raise ValueError(f"Unexpected release content: {name}")
                 if parts[-1] != "LICENSE" and Path(name).suffix not in (".lua", ".toc", ".xml", ".md", ".tga", ".png"):
                     raise ValueError(f"Unexpected release file type: {name}")
@@ -87,12 +96,18 @@ def validate_archive(path, expected=None):
         toc = payload.get(f"{ADDON}/{ADDON}.toc", b"").decode("utf-8")
         if not re.search(r"^## Interface: 16001\s*$", toc, re.MULTILINE):
             raise ValueError("Missing matching TOC or Forever interface number")
-        version = re.search(r"^## Version: ([0-9]+\.[0-9]+\.[0-9]+)\s*$", toc, re.MULTILINE)
-        if not version or f'A.version = "{version[1]}"'.encode() not in payload.get(f"{ADDON}/Core.lua", b""):
-            raise ValueError("Missing or inconsistent release version")
-        required = {f"{ADDON}/{line.strip()}" for line in toc.splitlines() if line.strip() and not line.startswith("#")}
+        version = manifest_version(toc)
+        # Older packages carried a second, hard-coded version in the runtime.
+        if tuple(map(int, version.split("."))) < (1, 5, 0):
+            if f'A.version = "{version}"'.encode() not in payload.get(f"{ADDON}/Core.lua", b""):
+                raise ValueError("Missing or inconsistent release version")
+        scripts = {f"{ADDON}/{name}" for name in manifest_scripts(toc)}
+        for name in payload:
+            if (name.endswith(".lua") or name.startswith(f"{ADDON}/src/")) and name not in scripts:
+                raise ValueError(f"Unlisted runtime file: {name}")
+        required = scripts.copy()
         required.update(f"{ADDON}/{name}" for name in ("Bindings.xml", "README.md", "CHANGELOG.md", "LICENSE"))
-        required.update(f"{ADDON}/Media/{name}.tga" for name in texture_sizes(version[1]))
+        required.update(f"{ADDON}/Media/{name}.tga" for name in texture_sizes(version))
         missing = required - payload.keys()
         if missing:
             raise ValueError("Missing required release files: " + ", ".join(sorted(missing)))
@@ -106,10 +121,8 @@ def validate_archive(path, expected=None):
 def build_archive(root, output=None):
     payload = release_files(root)
     toc = payload[f"{ADDON}/{ADDON}.toc"].decode("utf-8")
-    match = re.search(r"^## Version: ([0-9]+\.[0-9]+\.[0-9]+)\s*$", toc, re.MULTILINE)
-    if not match:
-        raise ValueError("Missing release version in BagMarks.toc")
-    output = output or root / "dist" / f"{ADDON}-{match[1]}.zip"
+    version = manifest_version(toc)
+    output = output or root / "dist" / f"{ADDON}-{version}.zip"
     output.parent.mkdir(parents=True, exist_ok=True)
     directories = {f"{ADDON}/"}
     # Emit real folder records as well as files. A valid single-root install

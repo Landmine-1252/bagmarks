@@ -7,6 +7,7 @@ Use the pinned baseline in docs/API_COMPATIBILITY.md for reproducibility.
 import argparse
 from pathlib import Path
 import re
+from release import manifest_scripts
 
 parser = argparse.ArgumentParser()
 parser.add_argument("source", type=Path, help="Root containing Interface/AddOns")
@@ -20,7 +21,8 @@ for path in docs.glob("*.lua"):
     if namespace:
         systems.setdefault(namespace[1], set()).update(re.findall(r'Name = "([^"]+)"', text))
 root = Path(__file__).resolve().parents[1]
-code = "\n".join(path.read_text() for path in root.glob("*.lua"))
+scripts = manifest_scripts((root / "BagMarks.toc").read_text())
+code = "\n".join((root / script).read_text() for script in scripts)
 used = sorted(set(re.findall(r"\b(C_\w+)\.(\w+)", code)))
 missing = []
 for namespace, name in used:

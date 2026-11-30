@@ -96,9 +96,11 @@ function Hover:Create()
 end
 
 function Hover:Refresh()
-    if not self.driver then self:Create() end
-    if not self.driver then return end
     local active = A.mode and A.CanAct()
+    if not self.driver then
+        if not active then return end
+        self:Create()
+    end
     -- Hidden frames do not receive OnUpdate, so ordinary play pays no polling
     -- cost for the badge while marking mode is off.
     self.driver:SetShown(active and true or false)

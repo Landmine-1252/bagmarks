@@ -14,6 +14,18 @@ return function(M, A, test, eq, mark)
         return button, A.Bags.overlays[button]
     end
 
+    local function selectTheme(name)
+        A.Settings.themeChoice:Fire("OnClick")
+        for _, choice in ipairs(M.menu.choices) do
+            if choice.text == name then
+                choice.callback()
+                eq(A.Settings.themeChoice:GetText(), name)
+                return
+            end
+        end
+        error("Missing theme " .. name)
+    end
+
     local function paint(button, total)
         local item = M.bags[button.bag][button.slot]
         EUI_Bags.RunItemOverlays(button, { bag = button.bag, slot = button.slot,
@@ -85,7 +97,7 @@ return function(M, A, test, eq, mark)
         eq(overlay.icon:GetWidth(), 21); eq(overlay.icon.point[2], bag.icon)
         eq(overlay.icon.layer, "ARTWORK"); eq(overlay.icon:GetAlpha(), 1)
         eq(A.Settings.previewMarks.mail:GetWidth(), 23)
-        A.Settings.themes.Postage:Fire("OnClick")
+        selectTheme("Postage")
         eq(A.Settings.previewMarks.mail.texture, overlay.icon.texture)
         A.Store:Initialize(); eq(A.db.iconSize, "medium")
         M.ellesmere(); A.Ellesmere:Install()
@@ -104,9 +116,10 @@ return function(M, A, test, eq, mark)
         button:SetScale(.75); button.icon:SetSize(48, 48)
         eq(overlay.icon:GetWidth(), 48)
         eq(overlay.icon:GetEffectiveScale(), button.icon:GetEffectiveScale())
+        A.Settings:Toggle(); A.Settings:SelectTab("Appearance")
         eq(#A.themeOrder, 12)
         for index, theme in ipairs(A.themeOrder) do
-            A.Settings.themes[theme]:Fire("OnClick"); eq(A.db.theme, theme)
+            selectTheme(theme); eq(A.db.theme, theme)
             A.Store:Initialize(); eq(A.db.theme, theme)
             for _, state in ipairs({ "locked", "junk", "mail", "disenchant" }) do
                 A.Store:Set(A.API:Read(0, 1), state)
@@ -128,12 +141,12 @@ return function(M, A, test, eq, mark)
         local list = A.Bags.overlays[row]
         s:Toggle(); s:SelectTab("Appearance")
         s.sizeButtons.medium:Fire("OnClick")
-        s.themes.Border:Fire("OnClick")
+        selectTheme("Border")
         eq(A.db.iconSize, "medium"); eq(s.sizeButtons.full.selected, true); eq(s.sizeButtons.medium:IsEnabled(), false)
         eq(overlay.icon.anchored, bag.icon); eq(overlay.icon.layer, "ARTWORK"); eq(overlay.icon:GetAlpha(), 1)
         eq(list.icon.anchored, row._textOverlay); eq(s.previewMarks.locked:GetWidth(), 36)
         eq(s.previewMarks.locked:GetAlpha(), 1); eq(s.previewMarks.locked.texture, overlay.icon.texture)
-        s.themes.Circles:Fire("OnClick")
+        selectTheme("Circles")
         eq(s.sizeButtons.medium:IsEnabled(), true); eq(s.sizeButtons.medium.selected, true)
         eq(overlay.icon:GetWidth(), 21); eq(list.icon:GetWidth(), 16); eq(s.previewMarks.locked:GetWidth(), 23)
         for _, state in ipairs({ "locked", "junk", "mail", "disenchant" }) do
@@ -142,10 +155,10 @@ return function(M, A, test, eq, mark)
             eq(s.previewMarks[state].texture, overlay.icon.texture)
             for channel = 1, 3 do eq(overlay.icon.color[channel], A.Themes.Colorful[state][channel]) end
         end
-        combat(); s.themes.Border:Fire("OnClick")
+        combat(); selectTheme("Border")
         eq(overlay.iconSize, "medium"); eq(overlay.iconTheme, "Circles"); assert(overlay.icon:IsVisible())
         leaveCombat(); eq(overlay.icon.anchored, bag.icon); eq(overlay.iconTheme, "Border")
-        combat(); s.themes.Circles:Fire("OnClick"); eq(overlay.iconTheme, "Border")
+        combat(); selectTheme("Circles"); eq(overlay.iconTheme, "Border")
         leaveCombat(); eq(overlay.iconSize, "medium"); eq(overlay.iconTheme, "Circles")
     end)
 
@@ -170,6 +183,7 @@ return function(M, A, test, eq, mark)
     end)
 
     test("combat size changes wait without mutating layout or hiding readable marks", function()
+        A.Settings:Toggle(); A.Settings:SelectTab("Appearance")
         mark("Item-A", 0, 1, "junk")
         local button, overlay = nativeSlot(0, 1)
         local methods = { "SetParent", "SetAllPoints", "SetPoint", "ClearAllPoints", "SetScale",

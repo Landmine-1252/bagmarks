@@ -28,7 +28,7 @@ end
 
 function S:RulesChanged()
     -- Several marks or item-data events may arrive in one bag update.
-    if self.rulesQueued or not self.frame or not self.panels["Item rules"]:IsVisible() then return end
+    if self.rulesQueued or not self.ruleSearch or not self.panels["Item rules"]:IsVisible() then return end
     self.rulesQueued = true
     C_Timer.After(0, function()
         self.rulesQueued = nil
@@ -37,7 +37,7 @@ function S:RulesChanged()
 end
 
 function S:RuleItemLoaded(id, success)
-    if not A.Safe(id) or type(id) ~= "number" or not A.Safe(success) or not success then return end
+    if not self.requestedRuleItems or not A.Safe(id) or type(id) ~= "number" or not A.Safe(success) or not success then return end
     if self.requestedRuleItems[id] then
         local name = itemName(id)
         if name then self.requestedRuleItems[id] = nil end
@@ -103,12 +103,10 @@ function S:CreateRuleList(panel)
     end)
     UI.Label(panel, "Item", 12, -83, "GameFontHighlightSmall")
     UI.Label(panel, "Future copies", 262, -83, "GameFontHighlightSmall")
-    UI.Label(panel, "Mail recipient", 363, -83, "GameFontHighlightSmall")
+    self.ruleAddressHeading = UI.Label(panel, "When mailed", 363, -83, "GameFontHighlightSmall")
     for i = 1, pageSize do
-        local row = UI.Button(panel, "", w, 0, -103 - (i - 1) * 44, function(owner) self:EditItemRule(owner.itemID) end)
+        local row = UI.ListButton(panel, "", w, 0, -103 - (i - 1) * 44, function(owner) self:EditItemRule(owner.itemID) end)
         row:SetHeight(42)
-        row.surface = "panel"
-        UI.Select(row, false)
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.icon:SetPoint("TOPLEFT", 9, -6)
         row.icon:SetSize(30, 30)
@@ -126,7 +124,9 @@ function S:CreateRuleList(panel)
         local edit = UI.Label(row, "Edit", w - 40, -14, "GameFontHighlightSmall")
         edit:SetTextColor(unpack(UI.colors.accent))
         UI.Tip(row, "Edit item rule", function()
-            return row.item:GetText() .. "\nFuture copies   " .. row.mark:GetText() .. "\n" .. A.MailRoutes:Tooltip(row.itemID, A.char.itemRules[row.itemID])
+            local value = row.item:GetText() .. "\nFuture copies   " .. row.mark:GetText()
+            if not A.MailFeaturesEnabled() then return value end
+            return value .. "\n" .. A.MailRoutes:Tooltip(row.itemID, A.char.itemRules[row.itemID])
         end)
         self.ruleRows[i] = row
     end
@@ -140,15 +140,23 @@ end
 
 function S:RefreshRules(revealID)
     local search = self.ruleSearch:GetText():match("^%s*(.-)%s*$"):lower()
-    local markFilter, recipientFilter = self.markFilter.value, self.recipientFilter.value
+    local mail = A.MailFeaturesEnabled()
+    self.recipientFilter:SetShown(mail)
+    self.ruleAddressHeading:SetShown(mail)
+    local markFilter, recipientFilter = self.markFilter.value, mail and self.recipientFilter.value or "all"
     local filtered = markFilter ~= "all" or recipientFilter ~= "all"
     local ids, rows, recipientNames = {}, {}, {}
-    for id in pairs(A.db.itemRecipients) do ids[id] = true end
+    if A.IsFeatureEnabled("mail") then
+        for id in pairs(A.db.itemRecipients) do ids[id] = true end
+    end
     for id in pairs(A.char.itemRules) do ids[id] = true end
     for id in pairs(ids) do
         local state = A.char.itemRules[id]
         local filterKind = state ~= "disenchant" and A.db.itemRecipients[id] and "custom" or "category"
-        local to, reason, configured = A.MailRoutes:Resolve(id, state)
+        local to, reason, configured
+        if A.IsFeatureEnabled("mail") or (state == "disenchant" and A.IsFeatureEnabled(state)) then
+            to, reason, configured = A.MailRoutes:Resolve(id, state)
+        end
         -- Keep the saved recipient searchable when this character is the destination.
         local filterName = A.MailRoutes:DisplayName(to or configured)
         local nameKey = filterName:lower()
@@ -158,9 +166,10 @@ function S:RefreshRules(revealID)
             and recipientMatches then
             local name = self:RuleName(id)
             local mark = A.states[state] or "None"
-            local searchable = name .. " " .. id .. " " .. mark .. " " .. filterName .. " " .. reason
+            if state and not A.IsFeatureEnabled(state) then mark = mark .. " (off)" end
+            local searchable = name .. " " .. id .. " " .. mark .. " " .. filterName .. " " .. (reason or "")
             if search == "" or searchable:lower():find(search, 1, true) then
-                rows[#rows + 1] = { id = id, name = name, mark = mark, address = to and filterName or reason,
+                rows[#rows + 1] = { id = id, name = name, mark = mark, address = to and filterName or reason or "",
                     source = to and ("(" .. reason .. ")") or "", sortName = name:lower() }
             end
         end
@@ -201,14 +210,14 @@ function S:RefreshRules(revealID)
     end
     self.ruleEmpty:SetShown(#rows == 0)
     self.ruleEmpty:SetText(next(ids) and "No rules match. Clear filters to see all rules."
-        or "No item rules yet.\nAdd a rule or choose a mail recipient from a bag item's menu.")
+        or "No item rules yet.\nAdd a rule to choose how to mark future copies.")
     self.clearRuleFilters:SetEnabled(filtered or self.ruleSearch:GetText() ~= "")
     self.ruleCount:SetText(#rows > 0 and string.format("%d to %d of %d", first + 1, math.min(first + pageSize, #rows), #rows) or "")
     self.prevRules:SetShown(pages > 1)
     self.nextRules:SetShown(pages > 1)
     self.prevRules:SetEnabled(self.rulePage > 1)
     self.nextRules:SetEnabled(self.rulePage < pages)
-    self.addRule:SetEnabled(not A.readOnly)
+    self.addRule:SetEnabled(not A.readOnly and (A.IsFeatureEnabled("junk") or A.MailFeaturesEnabled()))
 end
 
 function S:CreateRuleEditor()
@@ -235,36 +244,31 @@ function S:CreateRuleEditor()
         MenuUtil.CreateContextMenu(owner, function(_, root)
             for _, option in ipairs(markChoices) do
                 local value, label = option[1] or nil, option[2]
-                root:CreateRadio(label, function() return self.editMark == value end, function()
-                    self.editMark = value
-                    self.ruleMark:SetText(label)
-                end)
+                if not value or A.IsFeatureEnabled(value) then
+                    root:CreateRadio(label, function() return self.editMark == value end, function()
+                        if value and not A.IsFeatureEnabled(value) then return end
+                        self.editMark = value
+                        self.ruleStatus:SetText("")
+                        self.ruleMark:SetText(label)
+                    end)
+                end
             end
         end)
     end)
-    self.rulePaused = UI.Label(f, "Remembering is off in General.", 233, -155, "GameFontHighlightSmall")
-    UI.Label(f, "Recipient for copies marked Mail (account-wide)", 16, -191, "GameFontHighlightSmall")
+    self.rulePaused = UI.Label(f, "Item rules are paused in General.", 233, -155, "GameFontHighlightSmall")
+    self.ruleRecipientLabel = UI.Label(f, "Recipient for copies marked Mail (account-wide)", 16, -191, "GameFontHighlightSmall")
     self.ruleChoose = self:ChooseButton(f, 386, -212, function() return recipient:GetText() end, function(address)
         self.pickedRuleAddress = address
         recipient:SetText(A.MailRoutes:DisplayName(address))
     end)
     self.ruleStatus = UI.Label(f, "", 16, -244, "GameFontHighlightSmall")
     self.ruleStatus:SetWidth(438)
-    local function loadRule()
-        local id = itemID(item:GetText())
-        local saved = id and A.db.itemRecipients[id]
-        self.pickedRuleAddress = nil
-        self.editMark = id and A.char.itemRules[id]
-        self.ruleMark:SetText(A.states[self.editMark] or "No automatic mark")
-        recipient:SetText(A.MailRoutes:DisplayName(saved))
-        self.ruleName:SetText(id and self:RuleName(id) or "")
-        self.ruleStatus:SetText("")
-        self.ruleRemove:SetShown(saved ~= nil or self.editMark ~= nil)
-        f.TitleText:SetText((saved or self.editMark) and "Edit item rule" or "Add item rule")
+    item:SetScript("OnTextChanged", function() self:LoadItemRule() end)
+    local function nextField()
+        if A.IsFeatureEnabled("mail") then recipient:SetFocus() else item:ClearFocus() end
     end
-    item:SetScript("OnTextChanged", loadRule)
-    item:SetScript("OnTabPressed", function() recipient:SetFocus() end)
-    item:SetScript("OnEnterPressed", function() recipient:SetFocus() end)
+    item:SetScript("OnTabPressed", nextField)
+    item:SetScript("OnEnterPressed", nextField)
     item:SetScript("OnEscapePressed", function() f:Hide() end)
     recipient:SetScript("OnEscapePressed", function() f:Hide() end)
     local function finish(revealID)
@@ -277,26 +281,45 @@ function S:CreateRuleEditor()
         if A.readOnly then return end
         local id = itemID(item:GetText())
         if not id then self.ruleStatus:SetText("Enter an item ID or paste an item link."); item:SetFocus(); return end
-        local address = recipient:GetText():gsub("[%c|]", ""):match("^%s*(.-)%s*$")
+        local mail = A.IsFeatureEnabled("mail")
+        local address = mail and recipient:GetText():gsub("[%c|]", ""):match("^%s*(.-)%s*$") or ""
+        if self.editMark and not A.IsFeatureEnabled(self.editMark) and self.editMark ~= A.char.itemRules[id] then
+            self.ruleStatus:SetText("Choose an enabled mark for future copies.")
+            return
+        end
         if address == "" and not self.editMark then
-            self.ruleStatus:SetText("Choose a future mark or enter a mail recipient.")
+            self.ruleStatus:SetText(mail and "Choose a future mark or enter a mail recipient." or "Choose a mark for future copies.")
             return
         end
         if self.pickedRuleAddress and A.MailRoutes:MatchesToField(address, self.pickedRuleAddress) then address = self.pickedRuleAddress end
-        if not A.Store:SetMailRoute(id, address) then self.ruleStatus:SetText("Your character name is loading. Try again in a moment."); return end
+        if mail and not A.Store:SetMailRoute(id, address) then
+            self.ruleStatus:SetText("Your character name is loading. Try again in a moment.")
+            return
+        end
         A.Store:SetTypeRule(id, self.editMark)
         finish(id)
     end
     self.ruleRemove = UI.Button(f, "Remove rule", 106, 16, -274, function()
         local id = itemID(item:GetText())
         if not id or A.readOnly then return end
-        A.Store:SetMailRoute(id, "")
+        if A.IsFeatureEnabled("mail") then A.Store:SetMailRoute(id, "") end
         A.Store:SetTypeRule(id, nil)
         finish()
     end)
-    UI.Tip(self.ruleRemove, "Remove rule", "Clear this character's future mark and the account's mail recipient for this item. Existing stacks keep their marks.")
-    UI.Button(f, "Cancel", 78, 268, -274, function() f:Hide() end)
+    UI.Tip(self.ruleRemove, "Remove rule", function()
+        if A.IsFeatureEnabled("mail") then return "Clear the future mark and the shared mail recipient for this item." end
+        return "Clear the future mark for this item. Existing stacks keep their marks."
+    end)
+    local cancel = UI.Button(f, "Cancel", 78, 268, -274, function() f:Hide() end)
     self.ruleSave = UI.Button(f, "Save rule", 98, 356, -274, saveRule)
+    local function anchorBottom(widget, x, y)
+        widget:ClearAllPoints()
+        widget:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", x, y)
+    end
+    anchorBottom(self.ruleStatus, 16, 49)
+    anchorBottom(self.ruleRemove, 16, 12)
+    anchorBottom(cancel, 268, 12)
+    anchorBottom(self.ruleSave, 356, 12)
     UI.Select(self.ruleSave, true)
     recipient:SetScript("OnEnterPressed", saveRule)
     f:HookScript("OnHide", function()
@@ -307,25 +330,65 @@ function S:CreateRuleEditor()
     end)
 end
 
-function S:EditItemRule(id)
-    if A.readOnly then return end
-    if not self.ruleFrame then self:CreateRuleEditor() end
-    self.ruleSearch:ClearFocus()
-    self.ruleItem:SetEnabled(not id)
-    self.ruleItem:SetText(id and tostring(id) or "")
+function S:RefreshRuleEditor()
+    local mail = A.IsFeatureEnabled("mail")
+    local id = itemID(self.ruleItem:GetText())
+    local saved = id and (A.char.itemRules[id] or (mail and A.db.itemRecipients[id]))
+    self.ruleRemove:SetShown(saved and true or false)
+    self.ruleFrame.TitleText:SetText(saved and "Edit item rule" or "Add item rule")
+    local label = A.states[self.editMark] or "No automatic mark"
+    local available = not self.editMark or A.IsFeatureEnabled(self.editMark)
+    if not available then label = label .. " (off)" end
+    if self.ruleMarkAvailable == false and available then self.ruleStatus:SetText("") end
+    self.ruleMarkAvailable = available
+    self.ruleMark:SetText(label)
     self.rulePaused:SetShown(not A.db.rememberItemTypes)
     local hasMenu = MenuUtil and type(MenuUtil.CreateContextMenu) == "function" or false
     self.ruleMark:SetEnabled(hasMenu)
-    self.ruleChoose:SetEnabled(hasMenu)
+    if self.ruleFrame:IsVisible() and mail ~= self.ruleRecipient:IsShown() then
+        self.ruleStatus:SetText(mail and "" or "Mail is off. Turn it back on to edit the recipient.")
+        if not mail then self.ruleRecipient:ClearFocus() end
+    end
+    self.ruleFrame:SetHeight(mail and 312 or 242)
+    self.ruleRecipient:SetShown(mail)
+    self.ruleRecipientLabel:SetShown(mail)
+    self.ruleChoose:SetShown(mail)
+    self.ruleChoose:SetEnabled(mail and hasMenu)
+end
+
+function S:LoadItemRule()
+    local id = itemID(self.ruleItem:GetText())
+    self.pickedRuleAddress = nil
+    self.editMark = id and A.char.itemRules[id]
+    self.ruleRecipient:SetText(A.MailRoutes:DisplayName(id and A.db.itemRecipients[id]))
+    self.ruleName:SetText(id and self:RuleName(id) or "")
+    self.ruleStatus:SetText("")
+    self:RefreshRuleEditor()
+end
+
+function S:EditItemRule(id, suggestedMark)
+    if A.readOnly or not (A.IsFeatureEnabled("junk") or A.MailFeaturesEnabled()) then return end
+    if not self.ruleFrame then self:CreateRuleEditor() end
+    self.ruleSearch:ClearFocus()
+    self.ruleItem:SetEnabled(not id)
+    local text = id and tostring(id) or ""
+    -- Reopening the same item must discard any edits cancelled last time.
+    if self.ruleItem:GetText() == text then self:LoadItemRule() else self.ruleItem:SetText(text) end
+    if id and not self.editMark and suggestedMark and suggestedMark ~= "locked" and A.IsFeatureEnabled(suggestedMark) then
+        self.editMark = suggestedMark
+    end
+    self:RefreshRuleEditor()
     self.ruleFrame:GetParent():Show()
     self.ruleFrame:Show()
     self.ruleFrame:Raise()
-    if id then self.ruleRecipient:SetFocus() else self.ruleItem:SetFocus() end
+    if not id then self.ruleItem:SetFocus()
+    elseif suggestedMark == nil and A.IsFeatureEnabled("mail") then self.ruleRecipient:SetFocus() end
 end
 
-function S:OpenItemRoutes(id)
+function S:OpenItemRoutes(id, suggestedMark)
+    if not (A.IsFeatureEnabled("junk") or A.MailFeaturesEnabled()) then return end
     self:Create()
     self.frame:Show()
     self:SelectTab("Item rules")
-    if id then self:EditItemRule(id) end
+    if id then self:EditItemRule(id, suggestedMark) end
 end

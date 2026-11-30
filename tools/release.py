@@ -9,20 +9,27 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 
 
-def one_version(root, filename, pattern):
-    matches = re.findall(pattern, (root / filename).read_text(encoding="utf-8"), re.MULTILINE)
+def manifest_version(toc):
+    matches = re.findall(r"^## Version: ([^\r\n]*)\r?$", toc, re.MULTILINE)
     if len(matches) != 1 or not re.fullmatch(VERSION, matches[0]):
-        raise ValueError(f"{filename} must declare exactly one version such as 1.0.0")
+        raise ValueError("BagMarks.toc must declare exactly one version such as 1.0.0")
     return matches[0]
 
 
+def manifest_scripts(toc):
+    """Return the addon's Lua files in the same order WoW loads them."""
+    scripts = [line.strip() for line in toc.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    for path in scripts:
+        # Older versions kept Lua files beside the TOC. Current versions use src/.
+        if not re.fullmatch(r"(?:src/(?:[\w-]+/)*)?[\w-]+\.lua", path):
+            raise ValueError(f"Invalid addon script path in BagMarks.toc: {path}")
+    if not scripts or len(scripts) != len({path.casefold() for path in scripts}):
+        raise ValueError("BagMarks.toc must list each runtime script exactly once")
+    return scripts
+
+
 def read_release(root, tag=None, repository=None):
-    version = one_version(root, "BagMarks.toc", r"^## Version: ([^\r\n]+)$")
-    core = one_version(root, "Core.lua", r'^A\.version = "([^"\r\n]+)"[ \t]*$')
-    # The player guide is independent of release numbers. Runtime metadata
-    # must still agree with the tag and the matching changelog section.
-    if version != core:
-        raise ValueError(f"Version mismatch: TOC {version}, Core.lua {core}")
+    version = manifest_version((root / "BagMarks.toc").read_text(encoding="utf-8"))
     if tag is not None:
         if not re.fullmatch(VERSION, tag):
             raise ValueError("Release tags must be plain versions such as 1.0.0 (no v prefix or suffix)")

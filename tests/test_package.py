@@ -10,7 +10,11 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from package import build_archive, validate_archive
+from package import build_archive, validate_archive, zip_entry
+from release import manifest_scripts
+
+SCRIPT = manifest_scripts((ROOT / "BagMarks.toc").read_text())[0]
+ARCHIVED_SCRIPT = f"BagMarks/{SCRIPT}"
 
 
 class ReleaseArchiveTests(unittest.TestCase):
@@ -40,6 +44,8 @@ class ReleaseArchiveTests(unittest.TestCase):
                 relative = path.relative_to(installed / "BagMarks")
                 self.assertEqual(path.read_bytes(), (ROOT / relative).read_bytes())
         self.assertTrue((installed / "BagMarks/BagMarks.toc").is_file())
+        self.assertTrue((installed / ARCHIVED_SCRIPT).is_file())
+        self.assertFalse(list((installed / "BagMarks").glob("*.lua")))
         for excluded in (".git", ".github", "tools", "tests", "dist", "Makefile"):
             self.assertFalse((installed / "BagMarks" / excluded).exists())
 
@@ -68,7 +74,7 @@ class ReleaseArchiveTests(unittest.TestCase):
             validate_archive(self.altered(rename))
 
     def test_rejects_missing_toc_dependency(self):
-        archive = self.altered(lambda entry: entry.filename != "BagMarks/API.lua")
+        archive = self.altered(lambda entry: entry.filename != ARCHIVED_SCRIPT)
         with self.assertRaisesRegex(ValueError, "Missing required release files"):
             validate_archive(archive)
 
@@ -81,13 +87,13 @@ class ReleaseArchiveTests(unittest.TestCase):
 
     def test_rejects_symlinks_and_parent_paths(self):
         def symlink(entry):
-            if entry.filename == "BagMarks/API.lua":
+            if entry.filename == ARCHIVED_SCRIPT:
                 entry.external_attr = (stat.S_IFLNK | 0o777) << 16
             return True
         with self.assertRaisesRegex(ValueError, "file-type metadata"):
             validate_archive(self.altered(symlink))
         def traversal(entry):
-            if entry.filename == "BagMarks/API.lua":
+            if entry.filename == ARCHIVED_SCRIPT:
                 entry.filename = "BagMarks/../API.lua"
             return True
         with self.assertRaisesRegex(ValueError, "Invalid addon path"):
@@ -96,7 +102,7 @@ class ReleaseArchiveTests(unittest.TestCase):
     def test_rejects_duplicate_paths(self):
         with zipfile.ZipFile(self.archive, "a") as archive, warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
-            entry = archive.getinfo("BagMarks/API.lua")
+            entry = archive.getinfo(ARCHIVED_SCRIPT)
             archive.writestr(entry, archive.read(entry))
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             validate_archive(self.archive)
@@ -109,12 +115,18 @@ class ReleaseArchiveTests(unittest.TestCase):
     def test_failed_build_preserves_previous_archive(self):
         source = self.directory / "source"
         shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns(".git", "dist", "__pycache__"))
-        (source / "API.lua").unlink()
+        (source / SCRIPT).unlink()
         previous = self.archive.read_bytes()
         with self.assertRaisesRegex(ValueError, "Missing required release files"):
             build_archive(source, self.archive)
         self.assertEqual(self.archive.read_bytes(), previous)
         self.assertFalse(list(self.directory.glob(".bagmarks-*")))
+
+    def test_rejects_unlisted_runtime_files(self):
+        with zipfile.ZipFile(self.archive, "a") as archive:
+            archive.writestr(zip_entry("BagMarks/src/Unused.lua"), b"")
+        with self.assertRaisesRegex(ValueError, "Unlisted runtime file"):
+            validate_archive(self.archive)
 
 
 if __name__ == "__main__":

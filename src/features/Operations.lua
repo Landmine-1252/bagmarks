@@ -2,8 +2,30 @@
 -- Each job snapshots GUIDs, issues one request, then polls before advancing.
 -- Cancellation never clears marks, so unfinished items remain available later.
 local _, A = ...
-local Ops = {}
+local Ops = { notices = {} }
 A.Operations = Ops
+
+-- Seconds a junk queue waits for a held cursor or spell target to clear, and
+-- for an unanswered request. A stack still busy in its bag is in flight, so
+-- the server gets longer to answer before the queue gives up.
+local blockedWait, confirmWait, inFlightWait = 2, 2, 6
+
+-- Client refusals of the request each queue sends. Repairs, spells, loot and
+-- other addons raise unrelated errors at the same NPC. Those must not stop a
+-- queue; its own confirmation and timeout still catch any other failure.
+local refusals = {
+    junk = { "ERR_VENDOR_DOESNT_BUY", "ERR_VENDOR_NOT_INTERESTED", "ERR_VENDOR_HATES_YOU",
+        "ERR_VENDOR_TOO_FAR", "ERR_TOO_MUCH_GOLD" },
+    mail = { "ERR_MAIL_BOUND_ITEM", "ERR_MAIL_CONJURED_ITEM", "ERR_MAIL_QUEST_ITEM", "ERR_MAIL_BAG",
+        "ERR_MAIL_WRAPPED_COD", "ERR_MAIL_LIMITED_DURATION_ITEM" },
+}
+
+-- Why a marked stack stays in the bags, in the order previews list them.
+Ops.holdReasons = {
+    review = "changed since marked", excluded = "in a bag excluded from junk sales", busy = "busy",
+    quest = "quest items", refundable = "refundable", value = "without a sell price", bound = "bound or of unknown binding",
+}
+local holdOrder = { "review", "excluded", "busy", "quest", "refundable", "value", "bound" }
 
 local function carriedItems()
     -- Reconcile before collecting or revalidating a batch. The usual scan
@@ -21,35 +43,81 @@ local function ordered(items)
     return list
 end
 
+local function heldSummary(held)
+    local parts = {}
+    for _, reason in ipairs(holdOrder) do
+        if held[reason] then parts[#parts + 1] = held[reason] .. " " .. Ops.holdReasons[reason] end
+    end
+    return table.concat(parts, ", ")
+end
+
+-- Return why a helper must leave this marked stack alone, or nil and the
+-- junk unit price. Every automated path and the diagnostics share these checks.
+function Ops:Blocker(item, state)
+    if not item then return "missing" end
+    if not A.Store:Eligible(item, state) then
+        if A.char.review[item.guid] and A.Store:Get(item.guid) == state then return "review" end
+        if item.busy then return "busy" end
+        return "mark"
+    end
+    if state == "junk" then
+        if not A.API:BagAllowsJunkSale(item.bag) then return "excluded" end
+        if A.API:IsQuest(item) then return "quest" end
+        if A.API:Refundable(item) then return "refundable" end
+        local price = A.API:SellPrice(item)
+        if not price then return "value" end
+        return nil, price
+    end
+    if not A.IsMailMark(state) or not A.API:CanMail(item) then return "bound" end
+end
+
 function Ops:Eligible(item, state)
     -- A mark alone is insufficient: busy, changed, quest, refundable, and
     -- otherwise ineligible items must also stay out of every automated path.
-    if not A.Store:Eligible(item, state) then return false end
-    if state == "junk" then
-        if not A.API:BagAllowsJunkSale(item.bag) or A.API:IsQuest(item) or A.API:Refundable(item) then return false end
-        local price = A.API:SellPrice(item)
-        return price ~= nil, price
+    local blocker, price = self:Blocker(item, state)
+    if blocker then return false end
+    return true, price
+end
+
+-- Once per merchant or mailbox visit, explain why changed stacks kept their
+-- outgoing mark but stayed behind. Reapplying the mark is the player's review.
+function Ops:ReviewNotice(kind, count)
+    if not count or count < 1 or self.notices[kind] then return end
+    self.notices[kind] = true
+    if kind == "junk" then
+        A.Print(count .. " Junk stack(s) changed since you marked them and stayed in your bags. Reapply Junk to sell them.")
+    else
+        A.Print(count .. " stack(s) marked for mail changed since you marked them and stayed in your bags. Reapply their marks to send them.")
     end
-    return A.IsMailMark(state) and A.API:CanMail(item)
+end
+
+function Ops:NewVisit(kind)
+    self.notices[kind] = nil
 end
 
 -- Both sale paths capture exact GUIDs once, then use the same per-item checks.
 -- Automatic sales can process all captured candidates; manual previews show 12.
+-- skipped counts every marked stack left out; held groups them by reason and
+-- more counts eligible stacks beyond the limit, for the player's next batch.
 function Ops:CollectJunk(limit)
-    local preview, skipped, total = {}, 0, 0
-    if not A.CanAct() or not A.IsFeatureEnabled("junk") then return preview, skipped, total end
+    local preview, skipped, total, held, more = {}, 0, 0, {}, 0
+    if not A.CanAct() or not A.IsFeatureEnabled("junk") then return preview, skipped, total, held, more end
     for _, item in ipairs(ordered(carriedItems())) do
         if A.Store:Get(item.guid) == "junk" then
-            local eligible, price
-            if not limit or #preview < limit then eligible, price = self:Eligible(item, "junk") end
-            if eligible then
+            local blocker, price = self:Blocker(item, "junk")
+            if blocker then
+                held[blocker] = (held[blocker] or 0) + 1
+                skipped = skipped + 1
+            elseif limit and #preview >= limit then
+                more, skipped = more + 1, skipped + 1
+            else
                 preview[#preview + 1] = { guid = item.guid, count = item.count, itemID = item.itemID,
                     state = "junk", link = item.link, price = price }
                 total = total + price * item.count
-            else skipped = skipped + 1 end
+            end
         end
     end
-    return preview, skipped, total
+    return preview, skipped, total, held, more
 end
 
 function Ops:CancelAutomatic(kind)
@@ -60,20 +128,31 @@ end
 
 function Ops:AutoSellJunk()
     if not A.CanAct() or not A.IsFeatureEnabled("junk") or not A.db.autoSellJunk or self.job or self.autoSalePending then return end
-    local ticket = {}
+    local ticket = { deadline = GetTime() + .2 + blockedWait }
     self.autoSalePending = ticket
     -- Merchant frame setup and initial inventory events may follow MERCHANT_SHOW.
     -- A cancelled visit can never reuse this callback at a different merchant.
-    C_Timer.After(.2, function()
+    local function start()
         if self.autoSalePending ~= ticket then return end
         self.autoSalePending = nil
-        if not A.db.autoSellJunk or not A.API:MerchantReady() or self.job
-            or (A.UI.confirm and A.UI.confirm:IsShown()) then return end
-        local entries = self:CollectJunk()
+        if not A.db.autoSellJunk or self.job or (A.UI.confirm and A.UI.confirm:IsShown()) then return end
+        local ready, transient = A.API:MerchantReady()
+        if not ready then
+            -- Another seller or the player can briefly hold an item as the
+            -- merchant opens. Retry this visit's start for a short time only.
+            if transient and GetTime() < ticket.deadline then
+                self.autoSalePending = ticket
+                C_Timer.After(.2, start)
+            end
+            return
+        end
+        local entries, _, _, held = self:CollectJunk()
+        self:ReviewNotice("junk", held.review)
         if #entries == 0 then return end
         self.job = { kind = "junk", automatic = true, entries = entries, index = 1, completed = 0 }
         self:Step()
-    end)
+    end
+    C_Timer.After(.2, start)
 end
 
 function Ops:PreviewJunk()
@@ -81,19 +160,31 @@ function Ops:PreviewJunk()
     if not A.API:MerchantReady() then A.Print("Open the merchant's Buy tab with an empty cursor, outside combat."); return end
     if self.job then return end
     self.autoSalePending = nil -- A deliberate preview takes priority over a delayed auto-sale.
-    local preview, skipped, total = self:CollectJunk(12)
-    if #preview == 0 then A.Print("No eligible marked junk. Check bag sale exclusions, stack changes, busy items and vendor eligibility."); return end
+    local preview, _, total, held, more = self:CollectJunk(12)
+    local kept = heldSummary(held)
+    if #preview == 0 then
+        A.Print("No eligible marked junk." .. (kept ~= "" and (" Kept in your bags: " .. kept .. ".")
+            or " Check bag sale exclusions, stack changes, busy items and vendor eligibility."))
+        if held.review then A.Print("Reapply Junk to a changed stack to sell it.") end
+        return
+    end
     local lines = { "Sell these marked stacks? (Up to 12 per batch.)", "" }
     for _, item in ipairs(preview) do
         lines[#lines + 1] = (item.link or ("Item " .. item.itemID)) .. " x" .. item.count
     end
     lines[#lines + 1] = ""
     lines[#lines + 1] = "Estimated total: " .. GetCoinTextureString(total)
-    if skipped > 0 then lines[#lines + 1] = skipped .. " other marked stack(s) left in your bags." end
+    if more > 0 then lines[#lines + 1] = more .. " more stack(s) can sell in your next batch." end
+    if kept ~= "" then lines[#lines + 1] = "Kept in your bags: " .. kept .. "." end
+    if held.review then lines[#lines + 1] = "Reapply Junk to a changed stack to sell it." end
     -- Context generation prevents confirming a preview at a different merchant.
     local generation = self.generation or 0
     A.UI:Confirm("BagMarks: Sell Marked Junk", table.concat(lines, "\n"), "Sell " .. #preview .. " stack(s)", function()
-        if generation ~= (self.generation or 0) or not A.API:MerchantReady() or self.job then return end
+        if generation ~= (self.generation or 0) or self.job then return end
+        if not A.API:MerchantReady() then
+            A.Print("Sale not started. Open the merchant's Buy tab with an empty cursor, outside combat, then try again.")
+            return
+        end
         self.job = { kind = "junk", entries = preview, index = 1, completed = 0 }
         self:Step()
     end)
@@ -102,24 +193,30 @@ end
 -- Pick the first deliverable stack in bag order when starting a fresh letter.
 -- All subsequent entries must resolve to that same character.
 function Ops:CollectMail(toField, oneTimeRecipient)
-    local entries, unassigned, recipient = {}, {}, nil
+    local entries, unassigned, recipient, review = {}, {}, nil, 0
+    self.mailReviewHeld = nil
     if not A.CanAct() or not A.Mail:Available() then return entries end
     for _, item in ipairs(ordered(carriedItems())) do
         local state = A.Store:Get(item.guid)
-        if A.IsMailMark(state) and not (A.Mail.sentGUIDs and A.Mail.sentGUIDs[item.guid]) and self:Eligible(item, state) then
-            local to, _, _, noRecipient = A.MailRoutes:Resolve(item.itemID, state)
-            if to and (not toField or A.MailRoutes:MatchesToField(toField, to)) then
-                -- Pin the saved address for this batch even when To shows a bare name.
-                recipient = recipient or A.MailRoutes:Qualify(to)
-                if A.MailRoutes:SameRecipient(to, recipient) then
-                    entries[#entries + 1] = { guid = item.guid, count = item.count, itemID = item.itemID, state = state }
+        if A.IsMailMark(state) and not (A.Mail.sentGUIDs and A.Mail.sentGUIDs[item.guid]) then
+            local blocker = self:Blocker(item, state)
+            if blocker == "review" then review = review + 1 end
+            if not blocker then
+                local to, _, _, noRecipient = A.MailRoutes:Resolve(item.itemID, state)
+                if to and (not toField or A.MailRoutes:MatchesToField(toField, to)) then
+                    -- Pin the saved address for this batch even when To shows a bare name.
+                    recipient = recipient or A.MailRoutes:Qualify(to)
+                    if A.MailRoutes:SameRecipient(to, recipient) then
+                        entries[#entries + 1] = { guid = item.guid, count = item.count, itemID = item.itemID, state = state }
+                    end
+                elseif oneTimeRecipient and state == "mail" and noRecipient then
+                    unassigned[#unassigned + 1] = { guid = item.guid, count = item.count, itemID = item.itemID,
+                        state = state, oneOff = true }
                 end
-            elseif oneTimeRecipient and state == "mail" and noRecipient then
-                unassigned[#unassigned + 1] = { guid = item.guid, count = item.count, itemID = item.itemID,
-                    state = state, oneOff = true }
             end
         end
     end
+    self.mailReviewHeld = review
     if #entries == 0 and #unassigned > 0 then return unassigned, oneTimeRecipient end
     return entries, recipient
 end
@@ -141,18 +238,28 @@ function Ops:AttachMail(automatic)
         if not automatic then A.Print("All mail attachment slots are occupied.") end
         return
     end
+    self.mailReviewHeld = nil
     local entries, recipient = A.Mail:PlanDraft(not automatic)
+    local review = self.mailReviewHeld
     if not entries or #entries == 0 then
-        if not automatic then A.Print("No eligible marked stacks for this draft. Check the To field and your recipients in the Mail tab.") end
+        if not automatic then
+            A.Print("No eligible marked stacks for this draft. Check the To field and your recipients in the Mail tab."
+                .. (review and review > 0 and (" " .. review .. " changed stack(s) need their mark reapplied.") or ""))
+            if review and review > 0 then self.notices.mail = true end
+        else
+            self:ReviewNotice("mail", review)
+        end
         return
     end
+    self:ReviewNotice("mail", review)
     A.Mail.batchRecipient, A.Mail.batchComplete = recipient, false
     self.job = { kind = "mail", automatic = automatic, entries = entries, index = 1, completed = 0, recipient = recipient }
     self:Step()
 end
 
 function Ops:Cancel(message, kind)
-    local active = self.job and (not kind or self.job.kind == kind)
+    local job = self.job
+    local active = job and (not kind or job.kind == kind)
     if active then self.job = nil end
     if kind ~= "mail" then
         self.autoSalePending = nil
@@ -162,19 +269,48 @@ function Ops:Cancel(message, kind)
     end
     if kind ~= "junk" and A.Mail.pending then A.Mail.pending.attach = nil end
     self:RefreshButtons()
-    if active and message then A.Print(message) end
+    if active and message then
+        -- Kept for /bm debug. Messages are generic and never name a recipient.
+        self.lastResult = { kind = job.kind, completed = job.completed, result = message }
+        A.Print(message)
+    end
+end
+
+-- Stop a queue only when the client refuses the kind of request it just sent.
+function Ops:ClientError(errorType, message)
+    local job = self.job
+    if not job or not job.pending then return end
+    if not A.Safe(message) or type(message) ~= "string" then message = errorType end
+    if not A.Safe(message) or type(message) ~= "string" then return end
+    for _, name in ipairs(refusals[job.kind] or {}) do
+        local text = _G[name]
+        if type(text) == "string" and text == message then
+            self:Cancel("The client refused the " .. (job.kind == "junk" and "sale" or "attachment")
+                .. " (" .. message:gsub("[%s%.]+$", "") .. "). Remaining markings were kept.")
+            return
+        end
+    end
 end
 
 function Ops:Finish()
     local job = self.job
     self.job = nil
     self:RefreshButtons()
-    if job and job.kind == "mail" then
+    if not job then return end
+    self.lastResult = { kind = job.kind, completed = job.completed,
+        result = "finished" .. (job.skipped and (", skipped " .. job.skipped) or "") }
+    if job.kind == "mail" then
         A.Mail.batchComplete = not job.entries[1].oneOff
         A.Print(job.completed .. " stack(s) attached for " .. A.MailRoutes:DisplayName(job.recipient) .. ". Review the draft, then click Send.")
-    elseif job then
+    else
         local skipped = job.skipped and (" Skipped " .. job.skipped .. " moved or busy stack(s).") or ""
-        A.Print(job.completed .. " marked stack(s) sold." .. skipped)
+        local remaining = ""
+        if not job.automatic then
+            -- The manual preview caps a batch at 12, so say when more can sell.
+            local more = #(self:CollectJunk())
+            if more > 0 then remaining = " " .. more .. " more can sell: click Sell Marked Junk to review them." end
+        end
+        A.Print(job.completed .. " marked stack(s) sold." .. skipped .. remaining)
     end
 end
 
@@ -192,11 +328,14 @@ local function routeMatches(entry, recipient)
     return A.MailRoutes:SameRecipient(to, recipient)
 end
 
+-- The second result marks a junk queue that only needs to wait: the cursor
+-- holds an item or a spell awaits its target. Anything else stops the queue.
 local function jobReady(job)
     if job.kind == "mail" then
         return A.Mail:Available() and A.API:MailReady() and draftMatches(job)
     end
-    return A.IsFeatureEnabled("junk") and A.API:MerchantReady() and (not job.automatic or A.db.autoSellJunk)
+    if not A.IsFeatureEnabled("junk") or (job.automatic and not A.db.autoSellJunk) then return false end
+    return A.API:MerchantReady()
 end
 
 local function attachStack(job, item, entry)
@@ -217,12 +356,28 @@ local function attachStack(job, item, entry)
     return ok
 end
 
+-- Recheck a briefly blocked junk step. No request is sent while waiting, and
+-- a block that outlasts the wait stops the queue as before.
+function Ops:Wait(job)
+    if job.kind ~= "junk" then return false end
+    job.blockedSince = job.blockedSince or GetTime()
+    if GetTime() - job.blockedSince >= blockedWait then return false end
+    self:RefreshButtons()
+    C_Timer.After(.15, function()
+        if self.job == job and not job.pending then self:Step() end
+    end)
+    return true
+end
+
 function Ops:Step()
     local job = self.job
     if not job then return end
-    if not jobReady(job) then
-        self:Cancel("Operation stopped. Remaining markings were kept."); return
+    local ready, transient = jobReady(job)
+    if not ready then
+        if not (transient and self:Wait(job)) then self:Cancel("Operation stopped. Remaining markings were kept.") end
+        return
     end
+    job.blockedSince = nil
     if job.kind == "mail" then
         job.attachment = A.API:FreeAttachment()
         if not job.attachment then self:Finish(); return end
@@ -278,8 +433,7 @@ function Ops:SchedulePoll(job)
     end)
 end
 
-local function stackLeftBags(job)
-    local items, scope = A.API:Scan(false)
+local function stackLeftBags(job, items, scope)
     if items[job.pending.guid] or not scope[job.sourceBag] then return false end
     -- A sort may have moved the stack. An unreadable carried slot cannot
     -- confirm that the sale or attachment went through.
@@ -290,18 +444,25 @@ end
 function Ops:Poll()
     local job = self.job
     if not job or not job.pending then return end
-    if not jobReady(job) then
+    local ready, transient = jobReady(job)
+    -- A briefly held cursor cannot undo a request already sent. Keep confirming
+    -- it; the next step waits until the merchant is ready again.
+    if not ready and not transient then
         self:Cancel("Operation stopped. Remaining markings were kept."); return
     end
+    local items, scope = A.API:Scan(false)
+    local current = items[job.pending.guid]
     local complete
     if job.kind == "mail" then
         local _, itemID, _, count = GetSendMailItem(job.attachment)
         if A.Safe(itemID) and A.Safe(count) and itemID == job.pending.itemID and count == job.pending.count then
             -- An attached stack can still occupy a locked bag slot. Prefer its
-            -- actual attachment GUID; without one, wait for it to leave the bags.
+            -- actual attachment GUID. Without one, accept the stack leaving the
+            -- bags or staying locked in place; the cursor held this exact GUID
+            -- when the attachment slot was clicked.
             local guid = C_TooltipInfo and A.Protection:TooltipGUID(C_TooltipInfo.GetSendMailItem, job.attachment)
             if guid then complete = guid == job.pending.guid
-            else complete = stackLeftBags(job) end
+            else complete = stackLeftBags(job, items, scope) or (current ~= nil and current.busy == true) end
         end
         if complete then
             A.Mail.attached = A.Mail.attached or {}
@@ -309,7 +470,7 @@ function Ops:Poll()
             A.Mail:QueueDraftUpdate()
         end
     else
-        complete = stackLeftBags(job)
+        complete = stackLeftBags(job, items, scope)
     end
     if complete then
         -- Mail marks remain even after success: removing attachments or failed sends
@@ -318,7 +479,10 @@ function Ops:Poll()
         job.pending = nil
         job.index = job.index + 1
         self:Step()
-    elseif GetTime() - job.started > 2 then
+        return
+    end
+    local limit = current and current.busy and inFlightWait or confirmWait
+    if GetTime() - job.started > limit then
         self:Cancel("The client did not confirm the action. Check the item, then try again.")
     else self:SchedulePoll(job) end
 end

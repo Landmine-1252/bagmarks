@@ -38,7 +38,10 @@ end
 function A.Mail:OpenMailbox()
     local opening = not A.mailOpen
     A.mailOpen = true
-    if opening then A.Protection:Refresh() end
+    if opening then
+        A.Operations:NewVisit("mail")
+        A.Protection:Refresh()
+    end
     self:InstallHooks()
     if opening and A.mailOpen and self:Available() then self:NewDraft(true) end
     A.Operations:CreateButtons()
@@ -159,6 +162,7 @@ function events.MERCHANT_SHOW()
     local opening = not A.merchantOpen
     A.merchantOpen = true
     if opening then
+        A.Operations:NewVisit("junk")
         A.Protection:MerchantOpened()
         A.Store:RefreshInventory()
         A.Protection:SyncHolds()
@@ -273,8 +277,10 @@ function events.CURRENT_SPELL_CAST_CHANGED()
 end
 
 function events.UPDATE_BINDINGS() A.Settings:Refresh() end
-function events.UI_ERROR_MESSAGE()
-    if A.Operations.job then A.Operations:Cancel("The client reported an error. Remaining markings were kept.") end
+-- Repairs, spells, other sellers and other addons report errors at the same
+-- NPC. Only a refusal of the queue's own request type stops it early.
+function events.UI_ERROR_MESSAGE(errorType, message)
+    A.Operations:ClientError(errorType, message)
 end
 
 function events.ITEM_DATA_LOAD_RESULT(id, success)

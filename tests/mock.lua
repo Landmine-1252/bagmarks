@@ -283,6 +283,14 @@ C_Container = {
             return
         end
         assert(M.A.Store:Get(i.guid) == "junk", "non-junk sale")
+        if M.saleDelay then
+            -- The client locks a stack while the server answers its sale.
+            i.busy = true
+            C_Timer.After(M.saleDelay, function()
+                if M.bags[bag][slot] == i then M.bags[bag][slot], i.busy = nil, nil; M.sold[#M.sold + 1] = i.guid end
+            end)
+            return
+        end
         M.sold[#M.sold + 1] = i.guid
         M.bags[bag][slot] = nil
     end,
@@ -433,6 +441,8 @@ function M.returnToBags(item)
 end
 
 ATTACHMENTS_MAX_SEND = 12
+ERR_VENDOR_DOESNT_BUY = "The merchant doesn't want that item."
+ERR_MAIL_BOUND_ITEM = "You can't mail soulbound items."
 function HasSendMailItem(index) return M.attachments[index] ~= nil end
 function GetSendMailItem(index)
     local i = M.attachments[index]
@@ -487,6 +497,11 @@ function ClickSendMailItemButton(index, clear)
     local mark = M.A.Store:Get(M.cursor.item.guid)
     assert(mark == "mail" or mark == "disenchant", "non-mail attachment")
     M.attachments[index] = M.cursor.item
+    if M.attachInPlace then
+        -- The client can keep an attached stack in its bag slot, locked.
+        M.cursor.item.busy = true
+        M.bags[M.cursor.bag][M.cursor.slot] = M.cursor.item
+    end
     M.cursor = nil
 end
 function CloseMail()
@@ -725,6 +740,8 @@ function M.reset(A)
     M.nativeClicks, M.menu = 0, nil
     A.inventory = {}
     A.Operations:Cancel()
+    A.Operations.notices, A.Operations.lastResult = {}, nil
+    M.saleDelay, M.attachInPlace = nil, false
     A.Bindings.history = {}
     A.Settings.bindingAction = A.Bindings.action
     A.Bindings:StopCapture()

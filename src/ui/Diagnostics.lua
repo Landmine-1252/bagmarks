@@ -32,6 +32,27 @@ local function metadata(location)
     return "cached=" .. value(cached) .. ", spellID=" .. value(spellID) .. ", consumable=" .. value(consumable)
 end
 
+-- The latest sale or attachment queue result. It holds no recipient name.
+local function lastQueue()
+    local last = A.Operations.lastResult
+    if not last then return "none" end
+    return value(last.kind) .. ", completed=" .. value(last.completed) .. ", result=" .. value(last.result)
+end
+
+-- Whether the sale or mail helper would use a marked stack now, and why not.
+-- Mail destinations are described by their rule, never by character name.
+local function helperStatus(item, state)
+    if not A.API:IsCarriedBag(item.bag) then return "stored in the bank; helpers use carried bags only" end
+    local ok, blocker = pcall(A.Operations.Blocker, A.Operations, item, state)
+    local status = not ok and "unknown" or blocker and ("kept, " .. (A.Operations.holdReasons[blocker] or value(blocker))) or "ready"
+    if A.IsMailMark(state) then
+        local resolved, to, source = pcall(A.MailRoutes.Resolve, A.MailRoutes, item.itemID, state)
+        status = status .. "; destination=" .. (not resolved and "unknown"
+            or ((to and "assigned" or "none") .. " (" .. value(source) .. ")"))
+    end
+    return status
+end
+
 function Diagnostics:Report(itemID)
     local mailbox = A.API:MailInteractionActive()
     local risk = read(A.Protection.RiskyContext, A.Protection)
@@ -65,6 +86,7 @@ function Diagnostics:Report(itemID)
         "Mail draft: senderKnown=" .. value(A.MailRoutes:PlayerAddress() ~= nil)
             .. ", composeVisible=" .. value(SendMailFrame and SendMailFrame:IsVisible() or false)
             .. ", waitingForSender=" .. value(A.Mail.pending and A.Mail.pending.waitingForSender or false),
+        "LastQueue=" .. lastQueue(),
     }
     if A.mailOpen and mailbox == false then
         lines[#lines + 1] = "Mailbox flag is stale: the client reports that mailing has ended."
@@ -121,6 +143,7 @@ function Diagnostics:Report(itemID)
         lines[#lines + 1] = "Item " .. item.itemID .. "; bag=" .. item.bag .. "; slot=" .. item.slot
             .. "; mark=" .. label .. "; review=" .. value(A.char.review[item.guid] == true)
         lines[#lines + 1] = "  " .. reason
+        if state == "junk" or A.IsMailMark(state) then lines[#lines + 1] = "  Helper: " .. helperStatus(item, state) end
         lines[#lines + 1] = "  reusable: slot=" .. value(slotReusable) .. ", lookup=" .. value(lookupReusable)
             .. "; held: native=" .. value(nativeHeld) .. ", owned=" .. value(owned) .. "; busy=" .. value(item.busy)
         lines[#lines + 1] = "  Lookup data: " .. metadata(matches and lookup or nil)

@@ -33,13 +33,19 @@ function A.MarkAlpha(size, theme)
     return size == "full" and not A.Themes[theme].fullSize and .6 or 1
 end
 
-function A.PaintIcon(texture, state, theme)
+function A.PaintIcon(texture, state, theme, muted)
     -- An explicit theme paints settings previews without changing the selection.
     local palette = A.Themes[theme or A.db.theme]
-    local colors = palette[state]
+    local r, g, b = unpack(palette[state])
     local file = palette.texture or (palette.art or "") .. paths[state]
     texture:SetTexture("Interface\\AddOns\\" .. A.name .. "\\Media\\" .. file .. ".tga")
-    texture:SetVertexColor(colors[1], colors[2], colors[3], 1)
+    if muted then
+        -- Keep a hint of the mark's hue, but grey and dim it so a stack the
+        -- helpers are skipping does not look ready to sell or mail.
+        local grey = r * .3 + g * .59 + b * .11
+        r, g, b = (grey + (r - grey) * .3) * .8, (grey + (g - grey) * .3) * .8, (grey + (b - grey) * .3) * .8
+    end
+    texture:SetVertexColor(r, g, b, 1)
 end
 
 function A.CycleTheme()

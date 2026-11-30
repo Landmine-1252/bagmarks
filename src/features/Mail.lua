@@ -432,6 +432,10 @@ function Mail:InstallHooks()
     local function recipientEdited(text)
         draftEdited()
         self.typedRecipient = text
+        -- Returning from Inbox leaves an abandoned reply's fields behind. A name
+        -- the player types on the ordinary Send Mail tab starts a new letter, so
+        -- Attach Marked Items works again. Automation still waits for a new draft.
+        if SendMailFrame.sendMode ~= "reply" then self.reply = nil end
         self.recipientHandled, self.idleRecipient, self.batchComplete = true, nil, false
         if self.pending and self.pending.attach then self.attachAttempted = true end
         stopAttaching()

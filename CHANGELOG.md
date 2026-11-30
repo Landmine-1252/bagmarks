@@ -10,6 +10,11 @@
 - Choose your features in Blizzard Settings or open `/bm`. The settings window builds detailed controls as you visit them. Mail preferences, item rules, keybindings, and icon themes remain available.
 - Item metadata notifications and bag layout changes avoid unnecessary inventory scans. The addon still checks the live stack before selling, attaching or changing its mark.
 - Settings and marks migrate automatically. Material marking and automatic junk sales start off on a new profile.
+- Marked junk keeps selling when a repair addon, another junk seller or a spell reports an error at the same merchant. Only the merchant refusing BagMarks' own sale stops the batch early.
+- A sale pauses while you or another addon briefly holds an item or targets a spell, then continues. A slow server gets longer to confirm a sale that is still in progress.
+- Mail batches no longer stop after the first stack when the client keeps attached stacks greyed in your bags. After leaving a reply, typing a new recipient lets **Attach Marked Items** work without reopening the mailbox.
+- A Junk or Mail stack that grew since you marked it now shows a dimmed mark. The merchant or mailbox explains once per visit why it stayed in your bags. Reapply the mark to include it.
+- The sale preview and the message after a batch say how many more stacks can sell and why others were kept. `/bm debug` shows whether each marked stack is ready to sell or mail and how the last batch ended.
 
 ## 1.1.1 - Disenchant mail and colored letter marks
 

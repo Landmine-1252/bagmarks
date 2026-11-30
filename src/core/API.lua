@@ -242,9 +242,12 @@ end
 function API:MerchantReady()
     -- UseContainerItem sells only in the intended merchant context. The Buy
     -- tab and empty cursor prevent this queue from becoming a different action.
-    return A.CanAct() and A.merchantOpen and MerchantFrame and MerchantFrame:IsShown()
-        and MerchantFrame.selectedTab == 1 and not GetCursorInfo()
-        and not (SpellIsTargeting and SpellIsTargeting())
+    if not (A.CanAct() and A.merchantOpen and MerchantFrame and MerchantFrame:IsShown()
+        and MerchantFrame.selectedTab == 1) then return false end
+    -- The second result marks a short-lived block: the player or another
+    -- seller holding an item, or a spell waiting for its item target.
+    if GetCursorInfo() or (SpellIsTargeting and SpellIsTargeting()) then return false, true end
+    return true
 end
 
 function API:ComposeOpen()

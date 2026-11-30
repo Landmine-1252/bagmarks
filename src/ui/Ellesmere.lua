@@ -47,9 +47,10 @@ end
 
 function Ellesmere:GroupState(button, item)
     local items = A.API:MatchingStacks(item, false)
-    local state, same, total = nil, true, 0
+    local state, same, total, review = nil, true, 0, false
     local hasLocked = item and A.Store:Get(item.guid) == "locked" or false
     for i, candidate in ipairs(items) do
+        if A.char.review[candidate.guid] then review = true end
         if A.InCombat() then
             -- The inventory snapshot is frozen during combat. Keep a group
             -- icon only while every cached member still has its exact live
@@ -67,7 +68,8 @@ function Ellesmere:GroupState(button, item)
     if total ~= self.slots[button].total then same = false end
     -- The uniform display mark and presence of any Locked member are separate:
     -- a mixed group may need a click guard without showing a whole-group lock.
-    return same and state or nil, hasLocked, #items, not same
+    -- review reports a member the helpers skip until its mark is reapplied.
+    return same and state or nil, hasLocked, #items, not same, review
 end
 
 function Ellesmere:OpenGroup(button, item)

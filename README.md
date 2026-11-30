@@ -47,7 +47,9 @@ To mail future Light Feathers, open a feather's mark menu, choose **Remember for
 
 ## Sell junk
 
-At a merchant, click **Sell Marked Junk** to review up to 12 stacks and their value. If you'd like to skip the preview on future visits, enable **Automatically sell marked junk** in General. It starts off. Click **Stop Selling** to keep the rest of a running batch. Both sale options respect the game's per-bag junk-selling exclusions.
+At a merchant, click **Sell Marked Junk** to review up to 12 stacks and their value. The preview and the chat message after the sale tell you how many more stacks can sell in your next batch. If you'd like to skip the preview on future visits, enable **Automatically sell marked junk** in General. It starts off. Click **Stop Selling** to keep the rest of a running batch. Both sale options respect the game's per-bag junk-selling exclusions.
+
+**A dimmed mark needs review.** If a Junk or Mail stack grows or changes after you mark it, BagMarks keeps the mark but leaves the stack in your bags, because it can't tell whether the new items belong with it. The mark dims, and the merchant or mailbox tells you once per visit. Reapply the mark to include the stack. To let future pickups join automatically, use **Remember for future copies…**.
 
 At merchants, active Locked, Mail, and Disenchant marks also help reserve those stacks from other sellers. Some client actions can bypass an addon's holds. If another seller takes a protected stack, BagMarks attempts to recover that exact stack while it's still in buyback. [Protection details and limits](docs/API_COMPATIBILITY.md)
 

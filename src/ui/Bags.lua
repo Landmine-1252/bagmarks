@@ -249,11 +249,18 @@ function Bags:Update(button)
     if shown and not item then overlay.icon:Hide(); overlay:Hide(); return end
     local state = item and A.Store:Get(item.guid)
     local hasLocked = state == "locked"
-    if shown and shown.total then state, hasLocked = A.Ellesmere:GroupState(button, item) end
+    local review = item and A.char.review[item.guid] == true
+    if shown and shown.total then
+        local _
+        state, hasLocked, _, _, review = A.Ellesmere:GroupState(button, item)
+    end
     overlay.icon:SetShown(state ~= nil and A.db.overlays)
     if state then
-        overlay.icon:SetAlpha(A.MarkAlpha(overlay.iconSize, theme))
-        A.PaintIcon(overlay.icon, state, theme)
+        -- A changed stack keeps its Junk or Mail mark, but the helpers skip it
+        -- until the player reapplies the mark. Locked protection still applies.
+        local muted = review and state ~= "locked"
+        overlay.icon:SetAlpha(A.MarkAlpha(overlay.iconSize, theme) * (muted and .75 or 1))
+        A.PaintIcon(overlay.icon, state, theme, muted)
     end
     if inCombat then return end -- The separate combat receiver handles the marking shortcut.
     local marking = A.Interaction:Active()
@@ -320,13 +327,14 @@ function Bags:Tooltip(tooltip)
     if not A.db.tooltips then return end
     local shown = A.Ellesmere and A.Ellesmere.slots[owner]
     if shown and shown.total then
-        local hasLocked, count, mixed
-        state, hasLocked, count, mixed = A.Ellesmere:GroupState(owner, item)
+        local hasLocked, count, mixed, review
+        state, hasLocked, count, mixed, review = A.Ellesmere:GroupState(owner, item)
         local label = A.IsMailMark(state) and A.MailRoutes:Tooltip(item.itemID, state) or A.states[state]
         tooltip:AddLine("BagMarks: " .. (mixed and "Mixed marks" or label or "Normal")
             .. " (" .. count .. " stacks)", 1, .82, .3)
         tooltip:AddLine("Use your marking shortcut to choose stacks.", 1, 1, 1, true)
         if hasLocked then tooltip:AddLine("Includes a Locked stack. Clear its mark before transferring it.", 1, .72, .3, true) end
+        if review then tooltip:AddLine("A stack here changed. Reapply its mark to allow BagMarks helpers.", 1, .72, .3, true) end
         return
     end
     if state then

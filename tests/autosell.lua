@@ -174,8 +174,11 @@ return function(M, A, test, eq, mark)
         mark("Item-Uncached", 0, 5, "junk", { itemID = 105, uncached = true })
         mark("Item-Review", 0, 6, "junk", { itemID = 106 }); A.char.review["Item-Review"] = true
         openMerchant(); M.tick(1); event("MERCHANT_UPDATE"); M.tick(1)
-        eq(#M.sold, 0); eq(#M.messages, 0)
+        -- Only the actionable hold-back is explained, once per visit.
+        eq(#M.sold, 0); eq(#M.messages, 1)
+        assert(M.messages[1]:find("1 Junk stack(s) changed", 1, true), M.messages[1])
         eq(A.Store:Get("Item-Review"), "junk"); eq(A.char.review["Item-Review"], true)
+        closeMerchant(); openMerchant(); M.tick(1); eq(#M.messages, 2)
     end)
 
     test("closing and reopening invalidates the previous visit's delayed sale", function()

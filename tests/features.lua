@@ -41,13 +41,14 @@ return function(M, A, test, eq, mark)
         local function openRule()
             A.UI:ItemMenu(M.button(0, 1), A.API:Read(0, 1))
             for _, entry in ipairs(M.menu.children) do
-                if entry.text == "Remember for future copies..." then entry.callback(); return end
+                if entry.text == "Item rule..." then entry.callback(); return end
             end
             error("Missing menu action for future copies")
         end
         local s = A.Settings
         openRule()
-        eq(s.editMark, "mail"); eq(s.ruleRecipient:HasFocus(), false)
+        -- A Mail rule starts in the recipient field.
+        eq(s.editMark, "mail"); eq(s.ruleRecipient:HasFocus(), true)
         s.ruleRecipient:SetText("Cancelled"); s.ruleFrame:Hide()
         eq(A.Rules:IDMark(id), nil); eq(A.Rules:IDRecipient(id), nil)
         openRule(); eq(s.ruleRecipient:GetText(), "")
@@ -59,6 +60,10 @@ return function(M, A, test, eq, mark)
         local newCopy = M.item("Item-FutureFeather", 0, 3, { itemID = id })
         A.Store:RefreshInventory()
         eq(A.Store:Get(feather.guid), "junk"); eq(A.Store:Get(newCopy.guid), "mail")
+        -- Other marks have no recipient to enter.
+        local hearth = mark("Item-Hearth", 0, 4, "locked", { itemID = 6948 })
+        A.UI:ItemMenu(M.button(0, 4), A.API:Read(0, 4)); M.menuButton(M.menu, "Item rule...").callback()
+        eq(s.editMark, "locked"); eq(s.ruleItem:GetText(), tostring(hearth.itemID)); eq(s.ruleRecipient:HasFocus(), false)
     end)
 
     test("saves without feature switches enable all features and switches survive a reload", function()

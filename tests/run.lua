@@ -172,10 +172,140 @@ test("split child is not silently locked and merged destination requires review"
     A.Store:Set(A.API:Read(0, 2), "junk"); eq(A.char.review["Item-B"], nil)
 end)
 
-test("increased marked stack is quarantined even when source was not observable", function()
-    local item = mark("Item-J", 0, 1, "junk", { count = 5 })
-    item.count = 8; A.Store:RefreshInventory()
+test("a marked stack keeps its mark when loot or crafting adds to it", function()
+    for slot, state in ipairs({ "junk", "mail", "locked", "disenchant" }) do
+        mark("Item-" .. state, 0, slot, state, { count = 5, itemID = 200 + slot })
+    end
+    for slot = 1, 4 do M.bags[0][slot].count = 8 end
+    A.Store:RefreshInventory()
+    for slot, state in ipairs({ "junk", "mail", "locked", "disenchant" }) do
+        eq(A.char.review["Item-" .. state], nil, state); eq(A.Store:Get("Item-" .. state), state)
+    end
+    assert(A.Store:Eligible(A.API:Read(0, 1), "junk"))
+end)
+
+test("a marked stack needs review when another stack of the item merges into it", function()
+    local junk = mark("Item-J", 0, 1, "junk", { count = 5 })
+    local plain = M.item("Item-P", 0, 2, { count = 4 }); A.Store:RefreshInventory()
+    plain.count = 1; junk.count = 8; A.Store:RefreshInventory()
     eq(A.char.review["Item-J"], true)
+    A.Store:Set(A.API:Read(0, 1), "junk"); M.bags[0][2] = nil; junk.count = 9; A.Store:RefreshInventory()
+    eq(A.char.review["Item-J"], true, "a stack that vanished into it")
+    -- Other items moving at the same time do not matter.
+    A.Store:Set(A.API:Read(0, 1), "junk"); M.item("Item-Other", 0, 3, { count = 4, itemID = 300 }); A.Store:RefreshInventory()
+    M.bags[0][3].count = 2; junk.count = 10; A.Store:RefreshInventory()
+    eq(A.char.review["Item-J"], nil)
+end)
+
+test("units split onto the cursor in one scan still need review when dropped in a marked stack", function()
+    local junk = mark("Item-J", 0, 1, "junk", { count = 5 })
+    local plain = M.item("Item-P", 0, 2, { count = 6 }); A.Store:RefreshInventory()
+    plain.count = 3; M.cursor = { item = { guid = "Item-P", itemID = 100, count = 3 }, bag = 0, slot = 2 }
+    A.Store:RefreshInventory(); eq(A.char.review["Item-J"], nil)
+    M.cursor = nil; junk.count = 8; A.Store:RefreshInventory()
+    eq(A.char.review["Item-J"], true)
+    -- Once the cursor is empty, later loot joins the mark again.
+    A.Store:Set(A.API:Read(0, 1), "junk"); junk.count = 9; A.Store:RefreshInventory()
+    eq(A.char.review["Item-J"], nil)
+end)
+
+test("an outgoing stack needs review when mail taken from the inbox adds to it", function()
+    local outgoing = mark("Item-M", 0, 1, "mail", { count = 5 })
+    local junk = mark("Item-J", 0, 2, "junk", { count = 5, itemID = 300 })
+    A.mailOpen, A.Mail.received = true, true
+    outgoing.count, junk.count = 8, 8; A.Store:RefreshInventory()
+    A.mailOpen, A.Mail.received = false, nil
+    eq(A.char.review["Item-M"], true); eq(A.char.review["Item-J"], nil)
+end)
+
+test("units that overflow a full marked stack start a new stack with its mark", function()
+    local junk = mark("Item-J", 0, 1, "junk", { count = 18 })
+    -- Crafting fills the stack and spills into a new one in the same scan.
+    junk.count = 20; local spill = M.item("Item-Spill", 0, 2, { count = 3 }); A.Store:RefreshInventory()
+    eq(A.Store:Get("Item-Spill"), "junk"); eq(A.char.review["Item-Spill"], nil)
+    assert(A.Store:Eligible(A.API:Read(0, 2), "junk"))
+    -- One craft at a time: the next new stack follows the full ones.
+    spill.count = 20; A.Store:RefreshInventory()
+    M.item("Item-Next", 0, 3, { count = 1 }); A.Store:RefreshInventory()
+    eq(A.Store:Get("Item-Next"), "junk")
+    -- A Locked overflow is protected at once.
+    mark("Item-L", 0, 4, "locked", { count = 20, itemID = 300 })
+    M.item("Item-LSpill", 0, 5, { count = 2, itemID = 300 }); A.Store:RefreshInventory()
+    eq(A.Store:Get("Item-LSpill"), "locked"); eq(A.Store.lockedGUIDs["Item-LSpill"], true)
+end)
+
+test("a new stack takes no mark unless every earlier stack is full and shares it", function()
+    -- A partial marked stack would have taken new units itself.
+    mark("Item-Partial", 0, 1, "junk", { count = 12 })
+    M.item("Item-A", 0, 2, { count = 3 }); A.Store:RefreshInventory()
+    eq(A.Store:Get("Item-A"), nil)
+    -- Mixed marks leave the choice to the player.
+    for id = 301, 306 do
+        M.item("Item-Mail" .. id, 2, id - 300, { count = 20, itemID = id })
+        M.item("Item-Plain" .. id, 2, id - 290, { count = 20, itemID = id })
+    end
+    A.Store:RefreshInventory()
+    for id = 301, 306 do A.Store:Set(A.API:Read(2, id - 300), "mail") end
+    for id = 301, 306 do M.item("Item-New" .. id, 2, id - 280, { count = 2, itemID = id }) end
+    A.Store:RefreshInventory()
+    for id = 301, 306 do eq(A.Store:Get("Item-New" .. id), nil, "mixed marks for item " .. id) end
+    -- Each copy of gear is its own stack, so a new copy is not an overflow.
+    mark("Item-Sword", 0, 6, "junk", { itemID = 400, maxStack = 1 })
+    M.item("Item-Sword2", 0, 7, { itemID = 400, maxStack = 1 }); A.Store:RefreshInventory()
+    eq(A.Store:Get("Item-Sword2"), nil)
+    -- A stack waiting for review or a paused mark gives no mark.
+    mark("Item-R", 0, 8, "junk", { count = 20, itemID = 500 }); A.char.review["Item-R"] = true
+    M.item("Item-C", 0, 9, { count = 1, itemID = 500 }); A.Store:RefreshInventory()
+    eq(A.Store:Get("Item-C"), nil)
+    mark("Item-D", 0, 10, "disenchant", { count = 20, itemID = 600 }); A.SetFeatureEnabled("disenchant", false)
+    M.item("Item-E", 0, 11, { count = 1, itemID = 600 }); A.Store:RefreshInventory()
+    A.SetFeatureEnabled("disenchant", true); eq(A.Store:Get("Item-E"), nil)
+    -- Full stacks stored in the bank do not count as the stack that overflowed.
+    A.bankOpen = true
+    M.item("Item-Banked", 6, 1, { count = 20, itemID = 700 }); A.Store:RefreshInventory()
+    A.Store:Set(A.API:Find("Item-Banked", true), "junk")
+    M.item("Item-F", 0, 12, { count = 1, itemID = 700 }); A.Store:RefreshInventory()
+    A.bankOpen = false; eq(A.Store:Get("Item-F"), nil)
+    -- A bag that was still loading may hold stacks that are not new.
+    mark("Item-G", 0, 13, "junk", { count = 20, itemID = 800 })
+    A.char.ruleBaselines.junk = { [1] = true }
+    M.item("Item-Loaded", 1, 1, { count = 1, itemID = 800 }); A.Store:RefreshInventory()
+    eq(A.Store:Get("Item-Loaded"), nil); eq(A.char.ruleBaselines.junk, nil)
+end)
+
+test("an overflow follows item rules, splits, withdrawals and the mailbox", function()
+    -- An item rule decides new copies, even when it keeps them unmarked here.
+    mark("Item-J", 0, 1, "junk", { count = 20 })
+    assert(A.Store:SetRuleMark({ id = 100 }, "locked"))
+    M.item("Item-Ruled", 0, 2, { count = 1 }); A.Store:RefreshInventory()
+    eq(A.Store:Get("Item-Ruled"), "locked")
+    mark("Item-K", 0, 3, "junk", { count = 20, itemID = 300 })
+    assert(A.Store:SetRuleMark({ id = 300 }, "mail"))
+    assert(A.Store:SetRuleRecipient({ id = 300 }, A.MailRoutes:PlayerAddress()))
+    M.item("Item-Kept", 0, 4, { count = 1, itemID = 300 }); A.Store:RefreshInventory()
+    eq(A.Store:Get("Item-Kept"), nil)
+    -- A split keeps its existing policy: no mark, and review.
+    local full = mark("Item-Split", 0, 5, "junk", { count = 20, itemID = 400 })
+    full.count = 15; M.item("Item-Child", 0, 6, { count = 5, itemID = 400 }); A.Store:RefreshInventory()
+    eq(A.Store:Get("Item-Child"), nil); eq(A.char.review["Item-Child"], true)
+    -- Units split from the bank, now or from the cursor earlier, are not new.
+    mark("Item-Bagged", 0, 7, "junk", { count = 20, itemID = 500 })
+    A.bankOpen = true
+    local bank = M.item("Item-Bank", 6, 1, { count = 10, itemID = 500 }); A.Store:RefreshInventory()
+    bank.count = 7; M.item("Item-Drawn", 0, 8, { count = 3, itemID = 500 }); A.Store:RefreshInventory()
+    eq(A.Store:Get("Item-Drawn"), nil)
+    bank.count = 5; M.cursor = { item = { guid = "Item-Bank", itemID = 500, count = 2 }, bag = 6, slot = 1 }
+    A.Store:RefreshInventory()
+    M.cursor = nil; M.item("Item-Dropped", 0, 9, { count = 2, itemID = 500 }); A.Store:RefreshInventory()
+    A.bankOpen = false; eq(A.Store:Get("Item-Dropped"), nil)
+    -- Mail taken from the inbox never gains an outgoing mark. Other marks still apply.
+    mark("Item-Out", 0, 10, "mail", { count = 20, itemID = 600 })
+    mark("Item-Sell", 0, 11, "junk", { count = 20, itemID = 700 })
+    A.mailOpen, A.Mail.received = true, true
+    M.item("Item-In1", 0, 12, { count = 1, itemID = 600 }); M.item("Item-In2", 0, 13, { count = 1, itemID = 700 })
+    A.Store:RefreshInventory()
+    A.mailOpen, A.Mail.received = false, nil
+    eq(A.Store:Get("Item-In1"), nil); eq(A.Store:Get("Item-In2"), "junk")
 end)
 
 test("corrupt current settings and marks are sanitized", function()
@@ -779,7 +909,9 @@ test("disabled addon and reset preserve marks and existing bindings", function()
     A.SetOption("enabled", false); eq(A.CanAct(), false)
     A.Slash("reset"); eq(A.db.theme, "Minimal"); eq(A.db.modifier, "ALT")
     assert(A.UI.confirm.body:GetText():find("Default shortcut: Ctrl + Shift + Right Click", 1, true))
+    assert(A.UI.confirm.body:GetText():find("Item rules keep their marks but are paused", 1, true))
     confirm()
+    eq(A.db.rememberItemTypes, false)
     eq(A.db.theme, "Colorful"); eq(A.Store:Get("Item-A"), "locked"); eq(M.bindings.F8, A.Bindings.action)
     eq(A.db.modifier, "CTRL-SHIFT"); eq(A.db.mouseButton, "RightButton")
 end)
@@ -890,7 +1022,8 @@ end)
 
 test("cycling a changed stack opens a review menu without changing its state", function()
     local item = mark("Item-A", 0, 1, "locked", { count = 5 })
-    item.count = 7; A.Store:RefreshInventory(); eq(A.char.review["Item-A"], true)
+    local other = M.item("Item-B", 0, 2, { count = 2 }); A.Store:RefreshInventory()
+    M.bags[0][2] = nil; item.count = other.count + 5; A.Store:RefreshInventory(); eq(A.char.review["Item-A"], true)
     local button = M.button(0, 1)
     A.SetOption("markingAction", "cycle"); M.ctrl, M.shift = true, true; A.Bags:Refresh()
     A.Bags.overlays[button]:Fire("OnClick", "RightButton")

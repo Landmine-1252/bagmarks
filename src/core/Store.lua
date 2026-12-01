@@ -1,7 +1,7 @@
 -- Each character owns its GUID marks and default recipient. Item rules are
 -- shared by the account (see Rules.lua). observed records the last inventory
--- snapshot; review blocks automation for a stack whose contents may have
--- changed until the player reapplies a mark.
+-- snapshot; review blocks automation for a stack that may have taken units
+-- from another stack until the player reapplies a mark.
 local _, A = ...
 local Store = {}
 A.Store = Store
@@ -53,7 +53,7 @@ end
 
 function Store:Initialize()
     self.pendingRuleIDs, self.incompleteInventory, self.inventoryDirty = nil, nil, nil
-    self.lockedGUIDs, self.loopAlerts = {}, {}
+    self.lockedGUIDs, self.loopAlerts, self.movingIDs = {}, {}, nil
     local function newer(saved) return type(saved) == "table" and finite(saved.schema) and saved.schema > A.schema end
     A.readOnly = newer(BagMarksDB) or newer(BagMarksCharDB)
     -- An earlier version's save is cleared, and the player is told once.
@@ -498,11 +498,29 @@ local function acquisitionRule(item, state, materialDecisions)
     return match == true and "mail" or nil, match == "pending"
 end
 
+-- Whether an active item rule decides the mark for this item's new copies.
+-- Its decision stands even when it leaves a stack unmarked.
+local function ruleDecides(item)
+    if not A.db.rememberItemTypes then return false end
+    local rule, _, pending = A.Rules:Find(item.itemID, item.link, "mark")
+    return rule ~= nil or pending == true
+end
+
 -- An explicit type rule can mark a new carried stack or newly acquired units.
 -- A conflicting split/merge still needs review because the client gives no lineage.
+-- A marked stack that grows while no other copy shrinks gained units from
+-- outside the bags (loot, crafting, a vendor, mail), so it keeps its mark.
+-- Units that overflow into a new stack join the mark the item's earlier
+-- carried stacks all share.
 function Store:Reconcile(items, scope)
     if A.readOnly then return end
     local previous, diminished = A.char.observed, {}
+    -- Item IDs whose units left a stack. Units still on the cursor after an
+    -- earlier scan may land in a marked stack during this one.
+    local moved = {}
+    for id in pairs(self.movingIDs or {}) do moved[id] = true end
+    -- Letters can carry a character's own outgoing items back to it.
+    local fromInbox = A.mailOpen and A.Mail.received
     local carried = {}
     local baselines = A.char.ruleBaselines
     local materialDecisions = A.char.autoMarkMaterials and A.IsFeatureEnabled("mail") and {}
@@ -522,15 +540,45 @@ function Store:Reconcile(items, scope)
         local resumed, created = baselines[rule and rule.mark or "materials"], key and baselines[key]
         return (resumed and resumed[item.bag]) or (created and created[item.bag]) or false
     end
+    -- A bag waiting for any baseline may still hold copies that are not new.
+    local function settled(bag)
+        for _, bags in pairs(baselines) do if bags[bag] then return false end end
+        return true
+    end
+    -- A new stack overflowed when every earlier carried stack of the item is
+    -- full. Return the mark they all share, or nil when there is none, they
+    -- differ, one needs review, or the item does not stack.
+    local shared = {}
+    local function overflowMark(item)
+        local key = item.itemID .. ":" .. (item.link or "")
+        if shared[key] == nil then
+            local size, mark = A.API:MaxStack(item), nil
+            if size and size > 1 then
+                for guid, copy in pairs(items) do
+                    if previous[guid] and copy.itemID == item.itemID and copy.link == item.link and A.API:IsCarriedBag(copy.bag) then
+                        local state = self:Get(guid)
+                        if not state or copy.count < size or A.char.review[guid] or (mark and mark ~= state) then
+                            mark = false
+                            break
+                        end
+                        mark = state
+                    end
+                end
+            end
+            shared[key] = mark or false
+        end
+        return shared[key] or nil
+    end
     for guid, old in pairs(previous) do
         -- Paused marks still describe the source of a possible split/merge.
         local saved = A.char.marks[guid]
         local state = saved and saved.state
         local current = items[guid]
         -- A readable stack can shrink even while another slot is loading.
-        -- An unseen marked stack in a partial bag is still a possible split source.
-        if (state or A.char.review[guid]) and ((current and current.count < old.count)
-            or (not current and scope[old.bag] ~= nil)) then
+        -- An unseen stack in a partial bag is still a possible split source.
+        local left = (current and current.count < old.count) or (not current and scope[old.bag] ~= nil)
+        if left then moved[old.itemID] = true end
+        if (state or A.char.review[guid]) and left then
             local source = diminished[old.itemID]
             -- true records an uncertain or mixed source, even if another source agrees.
             if A.char.review[guid] or (source and source ~= state) then diminished[old.itemID] = true
@@ -565,12 +613,23 @@ function Store:Reconcile(items, scope)
                     -- Protection reads this index, so a rule's Locked mark guards at once.
                     if rule == "locked" then self.lockedGUIDs[guid] = true end
                 end
-            elseif source or (growing and state) then
+            elseif source or (growing and state and (moved[item.itemID] or (fromInbox and A.IsMailMark(state)))) then
                 A.char.review[guid] = true
+            elseif not old and not state and not pending and not moved[item.itemID] and A.API:IsCarriedBag(item.bag)
+                and settled(item.bag) and not ruleDecides(item) then
+                -- Loot or crafting that fills a marked stack spills into a new one.
+                -- Mail taken from the inbox and loops never gain an outgoing mark.
+                local mark = overflowMark(item)
+                if mark and not (fromInbox and A.IsMailMark(mark)) and not (mark == "mail" and loops(item)) then
+                    A.char.marks[guid] = { state = mark, itemID = item.itemID }
+                    if mark == "locked" then self.lockedGUIDs[guid] = true end
+                end
             end
         end
     end
     A.char.observed = nextObserved
+    local cursorOK, cursor = pcall(GetCursorInfo)
+    self.movingIDs = cursorOK and A.Safe(cursor) and cursor == "item" and next(moved) and moved or nil
     local previousPending = self.pendingRuleIDs or {}
     self.pendingRuleIDs = pendingIDs
     if C_Item and C_Item.RequestLoadItemDataByID then

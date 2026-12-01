@@ -70,7 +70,7 @@ function A.Slash(message)
     elseif command == "debug" then A.Diagnostics:Open(message:match("^%s*%S+%s*(.-)%s*$"))
     elseif command == "reset" then
         local shortcut = A.Interaction.modifierLabels[A.defaults.modifier] .. " + " .. A.Interaction.buttonLabels[A.defaults.mouseButton]
-        A.UI:Confirm("Reset BagMarks settings?", "Restore all features and the default controls. Clear shared mail destinations and reset this character's mail preferences.\n\nYour marks, remembered items and keybindings are kept.\n\nDefault shortcut: " .. shortcut, "Reset settings", function() A.Store:ResetSettings() end)
+        A.UI:Confirm("Reset BagMarks settings?", "Restore all features, the default controls and the default appearance. Clear every mail recipient, including those in item rules, and reset this character's mail preferences.\n\nItem rules keep their marks but are paused until you turn on Apply saved item rules in General.\n\nYour marks and keybindings are kept.\n\nDefault shortcut: " .. shortcut, "Reset settings", function() A.Store:ResetSettings() end)
     else
         A.Print("/bm opens settings. Use /bm mode to mark several items.")
         A.Print("/bm minimap toggles the minimap button. /bm theme changes your icons.")

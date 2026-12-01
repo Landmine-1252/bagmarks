@@ -42,7 +42,7 @@ Material marking starts off. Turning it on leaves existing stacks alone until yo
 
 ## Let rules lock and mail for you
 
-A rule marks every new copy of an item as soon as it reaches your bags. Open an item's mark menu and choose **Remember for future copies…**, or click **Add rule** in **Item rules**.
+A rule marks every new copy of an item as soon as it reaches your bags. Open an item's mark menu and choose **Item rule…**, or click **Add rule** in **Item rules**. From an item, the editor suggests the stack's current mark, and a Mail rule starts in the recipient field.
 
 **Match an item or a name.** Choose **Item ID** to match one item, or **Name contains** to match every item whose name includes some text. Matching ignores case, and `*` stands for any text, so `Scroll*Agility` matches *Scroll of Agility II*. The editor shows which items in your bags a name rule matches.
 
@@ -66,7 +66,7 @@ A rule marks every new copy of an item as soon as it reaches your bags. Open an 
 
 At a merchant, click **Sell Marked Junk** to review up to 12 stacks and their value. The preview and the chat message after the sale tell you how many more stacks can sell in your next batch. If you'd like to skip the preview on future visits, enable **Automatically sell marked junk** in General. It starts off. Click **Stop Selling** to keep the rest of a running batch. Both sale options respect the game's per-bag junk-selling exclusions.
 
-**A dimmed mark needs review.** If a Junk or Mail stack grows or changes after you mark it, BagMarks keeps the mark but leaves the stack in your bags, because it can't tell whether the new items belong with it. The mark dims, and the merchant or mailbox tells you once per visit. Reapply the mark to include the stack. To let future pickups join automatically, save a rule for the item.
+**A dimmed mark needs review.** Items you loot, craft or buy join a marked stack and keep its mark. When they fill your stacks and spill into a new one, the new stack gets the mark too, as long as every stack of that item in your bags is full and has the same mark. If another stack of the same item merges into a marked stack, BagMarks keeps the mark but leaves the stack in your bags, because it can't tell whether the merged items belong with it. The same happens when mail you take from the inbox joins a stack marked for Mail, Disenchant or Auction House. The mark dims, and the merchant or mailbox tells you once per visit. Reapply the mark to include the stack. To mark new stacks of an item automatically, save a rule for it.
 
 At merchants, active Locked, Mail, Disenchant, and Auction House marks also help reserve those stacks from other sellers. Some client actions can bypass an addon's holds. If another seller takes a protected stack, BagMarks attempts to recover that exact stack while it's still in buyback. [Protection details and limits](docs/API_COMPATIBILITY.md)
 

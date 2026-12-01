@@ -78,7 +78,7 @@ local function addAddress(settings, page, key, label, texture, y, tip, hint)
             if nextField:IsVisible() then nextField:SetFocus(); break end
         end
     end)
-    field:SetScript("OnEditFocusLost", function()
+    field:HookScript("OnEditFocusLost", function()
         if field:GetText() ~= A.MailRoutes:DisplayName(saved(key)) then save(key, field:GetText()) end
         settings:RefreshRecipient()
         A.Mail:QueueDraftUpdate()

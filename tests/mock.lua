@@ -64,7 +64,8 @@ function Frame:SetPassThroughButtons(...) self.passthrough = { ... } end
 function Frame:RegisterForClicks(...) self.clicks = { ... } end
 function Frame:RegisterForDrag(...) self.drags = { ... } end
 function Frame:RegisterEvent(event) self.events = self.events or {}; self.events[event] = true end
-function Frame:SetScript(event, fn) self.scripts[event] = fn end
+-- Like the client, SetScript replaces the handler and removes earlier hooks.
+function Frame:SetScript(event, fn) self.scripts[event], self.hooks[event] = fn, nil end
 function Frame:HookScript(event, fn)
     self.hooks[event] = self.hooks[event] or {}
     self.hooks[event][#self.hooks[event] + 1] = fn
@@ -390,7 +391,7 @@ C_Item = {
     GetItemInfo = function(link)
         local i = M.info[link]
         if not i or i.uncached then return end
-        return i.secretName or "Test item", i.link, 1, 1, 1, "Misc", "Misc", 20, "", 1, i.price or 100
+        return i.secretName or "Test item", i.link, 1, 1, 1, "Misc", "Misc", i.maxStack or 20, "", 1, i.price or 100
     end,
 }
 M.secret = {}

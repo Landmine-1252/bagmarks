@@ -99,7 +99,7 @@ function S:CreateRuleList(panel)
     self.requestedRuleItems, self.ruleRows, self.rulePage = {}, {}, 1
     local search = UI.Input(panel, 0, 0, w - 126, "Search by item, text, mark or recipient")
     self.ruleSearch = search
-    search:SetScript("OnTextChanged", function() self.rulePage = 1; self:RefreshRules() end)
+    search:HookScript("OnTextChanged", function() self.rulePage = 1; self:RefreshRules() end)
     search:SetScript("OnEnterPressed", function() search:ClearFocus() end)
     search:SetScript("OnEscapePressed", function() search:SetText(""); search:ClearFocus() end)
     self.addRule = UI.Button(panel, "Add rule", 114, w - 114, -1, function() self:EditRule() end)
@@ -351,14 +351,19 @@ end
 function S:SetRuleKind(kind)
     if self.editKind == kind then return end
     local id = self.editKind == "id" and itemID(self.ruleItem:GetText())
+    if id then self.typedRuleID = id end
     self.editKind = kind
     self.ruleMatch:SetText(matchLabels[kind])
     self.ruleItem.Instructions:SetText(matchHints[kind])
-    -- Starting from an item, offer its name as the text to match.
-    local text = kind == "name" and id and itemName(id) or ""
-    self.ruleItem:SetEnabled(true)
+    -- Starting from an item, offer its name as the text to match. Switching
+    -- back restores the item, fixed again when the editor opened for it.
+    local text, fixed = "", false
+    if kind == "name" then text = id and itemName(id) or ""
+    elseif self.editItemID then text, fixed = tostring(self.editItemID), true
+    elseif self.typedRuleID then text = tostring(self.typedRuleID) end
+    self.ruleItem:SetEnabled(not fixed)
     if self.ruleItem:GetText() == text then self:LoadItemRule() else self.ruleItem:SetText(text) end
-    self.ruleItem:SetFocus()
+    if not fixed then self.ruleItem:SetFocus() end
 end
 
 function S:CreateRuleEditor()
@@ -417,7 +422,7 @@ function S:CreateRuleEditor()
     end)
     self.ruleStatus = UI.Label(f, "", 16, -244, "GameFontHighlightSmall")
     self.ruleStatus:SetWidth(438)
-    item:SetScript("OnTextChanged", function() self:LoadItemRule() end)
+    item:HookScript("OnTextChanged", function() self:LoadItemRule() end)
     local function nextField()
         if A.IsFeatureEnabled("mail") then recipient:SetFocus() else item:ClearFocus() end
     end
@@ -616,6 +621,8 @@ function S:EditRule(key, suggestedMark)
     self.editingRule = rule ~= nil
     self.originalKey = rule and key or nil
     self.editKind, self.editScope = kind, scope or "account"
+    -- A new rule opened for one item can switch to its name and back.
+    self.editItemID, self.typedRuleID = not rule and kind == "id" and value or nil, nil
     self.ruleMatch:SetText(matchLabels[kind])
     self.ruleItem.Instructions:SetText(matchHints[kind])
     -- A saved rule's condition is its identity. Remove it to match differently.
@@ -632,7 +639,10 @@ function S:EditRule(key, suggestedMark)
     self.ruleFrame:Show()
     self.ruleFrame:Raise()
     if not value then self.ruleItem:SetFocus()
-    elseif suggestedMark == nil and A.IsFeatureEnabled("mail") then self.ruleRecipient:SetFocus() end
+    elseif A.IsFeatureEnabled("mail") and (not self.editMark or self.editMark == "mail") then
+        -- A Mail rule, or one that only chooses a recipient, needs a name next.
+        self.ruleRecipient:SetFocus()
+    end
 end
 
 -- An item's own rule for this character comes first, as it does when marking.

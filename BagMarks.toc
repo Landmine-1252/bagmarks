@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: BagMarks
-## Notes: Protect gear, sell marked junk, and prepare mail for your alts. Choose the features you use.
+## Notes: Lock the items you can't lose and send the rest where it belongs: to your alts, the Auction House, or the vendor. Rules mark new loot for you.
 ## Author: BagMarks contributors
-## Version: 1.6.0
+## Version: 1.6.1
 ## SavedVariables: BagMarksDB
 ## SavedVariablesPerCharacter: BagMarksCharDB
 ## OptionalDeps: EllesmereUIBags

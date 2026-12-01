@@ -1,5 +1,17 @@
 # BagMarks Changelog
 
+## 1.6.1 - Marks stay put when stacks grow
+
+- A marked stack keeps its mark when looting, crafting, buying or mail adds to it. Before, crafting more of a Junk item dimmed its mark and kept it from selling.
+- When new items fill your stacks and spill into a new stack, the new stack gets their mark, as long as every stack of that item in your bags is full and has the same mark. Overflow from a Junk stack sells with it, and overflow from a Locked stack is protected at once. Gear and items whose stacks have different marks are unaffected, and an item rule still decides first.
+- A mark still dims when another stack of the same item merges into it, including units you split onto the cursor and drop later, or when mail you take from the inbox joins a Mail, Disenchant or Auction House stack. Reapply the mark to include the stack.
+- Stacks that dimmed in 1.6.0 stay dimmed until you reapply their mark once. Settings and marks from 1.6.0 carry over.
+- When you open an item rule from an item's menu, the item ID no longer sits on top of the field's grey hint text. The rule search and empty mail recipient fields show their hints again after you clear them.
+- Switching a new item rule from **Name contains** back to **Item ID** restores the item you started from.
+- The `/bm reset` confirmation now says that it pauses item rules and clears the mail recipients saved in them.
+- The item menu has one **Item rule…** entry in place of **Mail recipient for this item…** and **Remember for future copies…**. It suggests the stack's mark for new copies, and a Mail rule starts in the recipient field.
+- The AddOns list describes what BagMarks does now: Lock, mail to alts, the Auction House, junk and rules.
+
 ## 1.6.0 - Rules that lock and mail for you
 
 - **This version starts fresh.** Marks, rules, mail destinations and settings from earlier versions are cleared the first time each character logs in, and chat says so. Lock the items you want to protect again.

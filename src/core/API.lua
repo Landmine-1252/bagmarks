@@ -219,6 +219,19 @@ function API:SellPrice(item)
     end
 end
 
+-- The most units one stack of this item holds, or nil while unknown.
+function API:MaxStack(item)
+    if not C_Item then return end
+    if type(C_Item.GetItemMaxStackSizeByID) == "function" then
+        local ok, size = pcall(C_Item.GetItemMaxStackSizeByID, item.itemID)
+        if ok and A.Safe(size) and type(size) == "number" and size > 0 then return size end
+    end
+    if type(C_Item.GetItemInfo) ~= "function" then return end
+    -- The eighth return is the item's stack size.
+    local ok, name, _, _, _, _, _, _, size = pcall(C_Item.GetItemInfo, item.link or item.itemID)
+    if ok and A.Safe(name) and A.Safe(size) and name and type(size) == "number" and size > 0 then return size end
+end
+
 -- Match the backpack and equipped-bag exclusions used by Blizzard's Sell All Junk.
 function API:BagAllowsJunkSale(bag)
     if not Enum or not Enum.BagIndex then return end

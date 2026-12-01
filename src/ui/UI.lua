@@ -80,13 +80,17 @@ function UI.Input(parent, x, y, width, hint)
     field:SetTextInsets(7, 7, 0, 0)
     field:SetAutoFocus(false)
     field.Instructions:SetText(hint or "")
-    -- Editors may install their own OnTextChanged handler.
+    -- The placeholder hides whenever the field has text, including text set by
+    -- BagMarks. Callers must use HookScript for the scripts below: SetScript
+    -- removes earlier hooks, which would leave the placeholder over the text.
     local function placeholder()
         field.Instructions:SetShown(field:GetText() == "" and not field:HasFocus())
     end
     field:HookScript("OnTextChanged", placeholder)
     field:HookScript("OnEditFocusGained", placeholder)
     field:HookScript("OnEditFocusLost", placeholder)
+    -- Text can be set while a window is hidden. Check again when it opens.
+    field:HookScript("OnShow", placeholder)
     return field
 end
 
@@ -202,14 +206,11 @@ local function ruleStatus(root, item)
     end
 end
 
+-- One editor sets the mark for an item's new copies and where its Mail goes.
 local function itemRuleActions(root, item, grouped)
-    if A.IsFeatureEnabled("mail") then
-        root:CreateButton("Mail recipient for this item...", function()
-            if A.IsEnabled() and A.IsFeatureEnabled("mail") then A.Settings:OpenItemRoutes(item.itemID) end
-        end)
-    end
-    root:CreateButton("Remember for future copies...", function()
+    root:CreateButton("Item rule...", function()
         if not A.IsEnabled() then return end
+        -- Suggest the clicked stack's mark. A combined row has no single stack.
         local mark = not grouped and A.Store:Get(item.guid)
         A.Settings:OpenItemRoutes(item.itemID, mark or false)
     end)

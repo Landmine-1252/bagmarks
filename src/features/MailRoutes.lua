@@ -51,7 +51,11 @@ local otherCookingReagents = {
     [249796] = true, [251524] = true, [252948] = true,
 }
 
-Routes.labels = { bank = "Account default", mageScrolls = "Mage scrolls", recipes = "Recipe default", disenchanter = "Disenchanter" }
+Routes.labels = { bank = "Account default", mageScrolls = "Mage scrolls", recipes = "Recipe default", disenchanter = "Disenchanter",
+    auctioneer = "Auction alt" }
+-- Marks sent only to one specialist recipient, by route key.
+Routes.specialists = { disenchant = "disenchanter", auction = "auctioneer" }
+local unset = { disenchant = "No disenchanter set", auction = "No auction alt set" }
 local materialsBySubclass, recipesBySubclass, recipesByItem = {}, {}, {}
 for _, material in ipairs(Routes.materials) do
     Routes.labels[material.key] = material.label
@@ -136,16 +140,8 @@ function Routes:RememberPlayer()
     if not A.readOnly then
         A.db.knownCharacters[name] = nil
         A.db.knownCharacters[address] = true
+        A.Rules:RememberOwner(address)
     end
-end
-
--- Versions through 1.0.9 recorded the two values from UnitFullName as
--- First-Surname. Only repair a saved destination when it matches that roster.
-function Routes:LegacyRosterName(address)
-    if not RegionalUniqueNamesEnabled or not RegionalUniqueNamesEnabled() then return end
-    local first, surname = address:match("^([^%s%-]+)%-([^%s%-]+)$")
-    if not surname or surname:find("%d") or surname:lower() == (realmName() or ""):lower() then return end
-    return first .. " " .. surname
 end
 
 local function namesEqual(left, right)
@@ -203,6 +199,10 @@ local function deliverable(name, label)
     return name, label
 end
 
+function Routes:Deliverable(name, label)
+    return deliverable(name, label)
+end
+
 function Routes:Fallback()
     if A.char.recipient ~= "" then return deliverable(A.char.recipient, "Character override") end
     return deliverable(A.db.mailRoutes.bank, self.labels.bank)
@@ -224,7 +224,7 @@ end
 
 local function hasClassRoutes(routes)
     for key in pairs(routes) do
-        if key ~= "bank" and key ~= "mageScrolls" and key ~= "disenchanter" then return true end
+        if key ~= "bank" and key ~= "mageScrolls" and key ~= "disenchanter" and key ~= "auctioneer" then return true end
     end
     return false
 end
@@ -243,9 +243,9 @@ local function materialRoute(itemID, class, subclass, routes)
 end
 
 -- Only an assigned material category can opt a newly acquired stack into Mail.
--- Exact recipients still determine where that stack goes, including holding it
+-- Rule recipients still determine where that stack goes, including holding it
 -- on this character. A nil decision waits for item data or the sender's name.
-function Routes:ShouldMarkMaterial(itemID)
+function Routes:ShouldMarkMaterial(itemID, link)
     local routes = A.db.mailRoutes
     local configured = false
     for _, material in ipairs(self.materials) do
@@ -256,17 +256,32 @@ function Routes:ShouldMarkMaterial(itemID)
     if not class then return nil end
     local key = materialRoute(itemID, class, subclass, routes)
     if not key then return false end
-    local own = isPlayer(A.db.itemRecipients[itemID] or routes[key])
+    local ruleTo, _, pending = A.Rules:RecipientFor(itemID, link)
+    if pending then return nil end
+    local own = isPlayer(ruleTo or routes[key])
     if own ~= nil then return not own end
 end
 
-function Routes:Resolve(itemID, state)
+-- Whether Mail for this item stays with the current character: true, false,
+-- or nil while the player's name is unavailable. Shared rules use this so a
+-- "Mail to Mage" rule leaves the Mage's own copies unmarked.
+function Routes:KeepsHere(itemID, link)
+    local to, _, configured = self:Resolve(itemID, "mail", link)
+    if to or not configured then return false end
+    return isPlayer(configured)
+end
+
+-- link adds the item's full display name for name rules.
+function Routes:Resolve(itemID, state, link)
     local routes = A.db.mailRoutes
-    if state == "disenchant" then
-        if not routes.disenchanter then return nil, "No disenchanter set" end
-        return deliverable(routes.disenchanter, self.labels.disenchanter)
+    local specialist = self.specialists[state]
+    if specialist then
+        if not routes[specialist] then return nil, unset[state] end
+        return deliverable(routes[specialist], self.labels[specialist])
     end
-    if A.db.itemRecipients[itemID] then return deliverable(A.db.itemRecipients[itemID], "Item rule") end
+    local ruleTo, ruleKey, pending = A.Rules:RecipientFor(itemID, link)
+    if ruleTo then return deliverable(ruleTo, A.Rules:Label(ruleKey)) end
+    if pending then return nil, "Item name loading" end
     if mageScrolls[itemID] then
         if routes.mageScrolls then return deliverable(routes.mageScrolls, self.labels.mageScrolls) end
         return self:Fallback()
@@ -285,10 +300,60 @@ function Routes:Resolve(itemID, state)
     return self:Fallback()
 end
 
-function Routes:Tooltip(itemID, state)
-    local recipient, reason = self:Resolve(itemID, state)
-    if state == "disenchant" then
-        return "Disenchant (" .. (recipient and ("Mail to " .. self:DisplayName(recipient)) or reason) .. ")"
+-- Where a character forwards Mail it receives: only a rule that marks the
+-- item Mail and names another recipient sends it on.
+local function forwards(itemID, link, address)
+    if not A.db.rememberItemTypes or not A.IsFeatureEnabled("mail") then return end
+    local guid = A.Rules:OwnerGUID(address) or false
+    if isPlayer(address) then guid = nil end
+    local rule, _, pending = A.Rules:Find(itemID, link, "mark", guid)
+    if pending or not rule or rule.mark ~= "mail" then return end
+    local to = A.Rules:RecipientFor(itemID, link, guid)
+    if to and not Routes:SameRecipient(to, address) then return to end
+end
+
+-- Follow a stack marked Mail to each character it would reach. Without
+-- start, the trip begins here with this character's full mail settings;
+-- with start, from that character through its rules. Returns the addresses
+-- along a loop, ending with the repeated one, or nil.
+function Routes:LoopPath(itemID, link, start)
+    local to
+    if start then
+        to = forwards(itemID, link, start)
+    else
+        start = self:PlayerAddress()
+        to = start and self:Resolve(itemID, "mail", link)
+    end
+    if not to then return end
+    local path = { start }
+    for _ = 1, 20 do
+        for _, seen in ipairs(path) do
+            if self:SameRecipient(seen, to) then path[#path + 1] = to; return path end
+        end
+        path[#path + 1] = to
+        to = forwards(itemID, link, to)
+        if not to then return end
+    end
+end
+
+-- A loop starting from this character or from any character with its own
+-- rules. Loops need a character rule or this character's settings, since
+-- account recipients are the same for everyone.
+function Routes:AnyLoop(itemID, link)
+    local path = self:LoopPath(itemID, link)
+    if path then return path end
+    for _, rules in pairs(A.db.characterRules) do
+        if rules.owner and not isPlayer(rules.owner) then
+            path = self:LoopPath(itemID, link, rules.owner)
+            if path then return path end
+        end
+    end
+end
+
+function Routes:Tooltip(itemID, state, link)
+    local recipient, reason = self:Resolve(itemID, state, link)
+    if self.specialists[state] then
+        return A.states[state] .. " (" .. (recipient and ("Mail to " .. self:DisplayName(recipient)) or reason) .. ")"
     end
     if recipient then return "Mail to " .. self:DisplayName(recipient) .. " (" .. reason .. ")" end
     return "Mail (" .. reason .. ")"

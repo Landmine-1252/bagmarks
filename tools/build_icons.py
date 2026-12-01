@@ -9,6 +9,21 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parents[1]
 SCALE = 8
 
+# A dollar sign on the 16-unit grid: an S curve and the bar through it.
+DOLLAR_S = ((11.6, 4.3), (10.6, 3.3), (9, 2.8), (7, 2.8), (5.4, 3.4), (4.5, 4.6), (4.6, 6), (5.6, 7),
+            (7.2, 7.6), (8.8, 8.1), (10.4, 8.8), (11.4, 9.9), (11.4, 11.4), (10.5, 12.6), (9, 13.2),
+            (7, 13.2), (5.4, 12.7), (4.3, 11.6))
+DOLLAR_BAR = ((8, 1), (8, 15))
+
+
+def dollar_paths(cx=8, cy=8, scale=1, bar=1):
+    """The dollar sign moved to (cx, cy) and scaled; bar trims the vertical stroke."""
+    def place(points):
+        return tuple((cx + (x - 8) * scale, cy + (y - 8) * scale) for x, y in points)
+    (_, top), (_, bottom) = DOLLAR_BAR
+    trimmed = ((8, 8 - (8 - top) * bar), (8, 8 + (bottom - 8) * bar))
+    return place(DOLLAR_S), place(trimmed)
+
 
 def icon(kind):
     image = Image.new("RGBA", (16 * SCALE, 16 * SCALE))
@@ -23,7 +38,19 @@ def icon(kind):
                                radius=int(radius * SCALE), fill=fill)
 
     white, dark = (255, 255, 255, 255), (16, 20, 25, 255)
-    if kind == "Lock":
+
+    def outlined(paths, inner, outer):
+        # Draw every outline first so the white strokes stay joined where they cross.
+        for color, width in ((dark, outer), (white, inner)):
+            radius = width * SCALE / 2
+            for path in paths:
+                line(path, color, width)
+                for x, y in (path[0], path[-1]):
+                    draw.ellipse((x * SCALE - radius, y * SCALE - radius, x * SCALE + radius, y * SCALE + radius), fill=color)
+
+    if kind == "Auction":  # A bold dollar sign
+        outlined(dollar_paths(), 2.5, 4.4)
+    elif kind == "Lock":
         box((3.25, .6, 12.75, 11), dark, 4.5)
         box((4.4, 1.7, 11.6, 10.5), white, 3.4)
         box((6.1, 3.45, 9.9, 8.3), dark, 1.9)
@@ -82,6 +109,41 @@ def themed_icon(theme, kind):
 
     def disc(bounds, fill=paper):
         draw.ellipse(tuple(round(v * SCALE) for v in bounds), fill=fill, outline=ink, width=round(SCALE * 1.2))
+
+    def strokes(*paths, width=2):
+        # Outlines first, so crossing strokes stay joined in the tinted color.
+        for color, weight in ((ink, width + 1.8), (paper, width)):
+            radius = round(SCALE * weight / 2)
+            for vertices in paths:
+                path = points(vertices)
+                draw.line(path, fill=color, width=round(SCALE * weight), joint="curve")
+                for x, y in (path[0], path[-1]):
+                    draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=color)
+
+    def dollar_cut(cx, cy, scale, width=1.3):
+        for path in dollar_paths(cx, cy, scale, .85):
+            draw.line(points(path), fill=ink, width=round(SCALE * width), joint="curve")
+
+    if kind == "Auction":
+        if theme == "Heraldry":  # A bezant: a plain gold roundel
+            disc((1, 1, 15, 15)); dollar_cut(8, 8, .72)
+        elif theme == "Runic":  # An angular, carved dollar
+            strokes(((11.5, 3), (4.5, 3), (4.5, 7.6), (11.5, 8.4), (11.5, 13), (4.5, 13)), ((8, 1), (8, 15)), width=2)
+        elif theme == "Workshop":  # Price tag
+            shape((1, 8), (5, 3), (15, 3), (15, 13), (5, 13))
+            disc((2.9, 6.9, 5.1, 9.1), ink); dollar_cut(10.4, 8, .52, 1.1)
+        elif theme == "Ledger":  # Penned dollar
+            strokes(*dollar_paths(), width=2.2)
+        elif theme == "Nautical":  # A piece of eight
+            shape((5.3, 1), (10.7, 1), (15, 5.3), (15, 10.7), (10.7, 15), (5.3, 15), (1, 10.7), (1, 5.3))
+            dollar_cut(8, 8, .7)
+        elif theme == "Postage":  # Dollar on a perforated stamp
+            shape((1.5, 1.5), (5, 1.5), (6, 3), (8, 1.5), (10, 3), (11, 1.5), (14.5, 1.5),
+                  (14.5, 14.5), (11, 14.5), (10, 13), (8, 14.5), (6, 13), (5, 14.5), (1.5, 14.5))
+            dollar_cut(8, 8, .62)
+        else:  # Letters
+            strokes(*dollar_paths(), width=2.8)
+        return image.resize((32, 32), Image.Resampling.LANCZOS)
 
     if theme == "Heraldry":
         if kind == "Lock":  # Heater shield
@@ -188,8 +250,8 @@ def color_masks(media):
     ink = "#10151b"
     border = Image.new("RGBA", (edge + 1, edge + 1))
     draw = ImageDraw.Draw(border)
-    draw.rounded_rectangle(bounds, radius=3 * SCALE, outline=ink, width=4 * SCALE)
-    draw.rounded_rectangle(bounds, radius=3 * SCALE, outline="white", width=3 * SCALE)
+    draw.rounded_rectangle(bounds, radius=3 * SCALE, outline=ink, width=5 * SCALE)
+    draw.rounded_rectangle(bounds, radius=3 * SCALE, outline="white", width=4 * SCALE)
     border.resize((32, 32), Image.Resampling.LANCZOS).save(media / "Border.tga", compression=None)
 
     circle = Image.new("RGBA", border.size)
@@ -202,7 +264,7 @@ if __name__ == "__main__":
     media = ROOT / "Media"
     media.mkdir(exist_ok=True)
     color_masks(media)
-    for name in ("Lock", "Junk", "Mail", "Disenchant"):
+    for name in ("Lock", "Junk", "Mail", "Disenchant", "Auction"):
         icon(name).save(media / f"{name}.tga", compression=None)
         for theme in ("Heraldry", "Runic", "Workshop", "Ledger", "Nautical", "Postage", "Letters"):
             themed_icon(theme, name).save(media / f"{theme}{name}.tga", compression=None)

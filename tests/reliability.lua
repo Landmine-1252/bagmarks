@@ -86,6 +86,34 @@ return function(M, A, test, eq, mark)
         ClearCursor(); M.tick(3); eq(#M.sold, 2); eq(A.Operations.job, nil)
     end)
 
+    for _, readable in ipairs({ true, false }) do
+        test("a pending sale cannot be confirmed by moving its stack to the cursor, readable " .. tostring(readable), function()
+            A.SetOption("autoSellJunk", true); junk(2); M.rejectSale = true
+            openMerchant(); M.tick(.2)
+            C_Container.PickupContainerItem(0, 1)
+            M.cursorLocationMissing = not readable
+            event("CURSOR_CHANGED"); M.tick(.5)
+            if A.Operations.job then eq(A.Operations.job.completed, 0) end
+            ClearCursor(); event("CURSOR_CHANGED"); M.tick(3)
+            eq(A.Operations.job, nil); eq(A.Operations.lastResult.completed, 0)
+            eq(M.saleAttempts, 1); eq(#M.sold, 0); eq(M.bags[0][1].guid, "Item-J1")
+        end)
+    end
+
+    for _, block in ipairs({ "cursor", "spell target" }) do
+        test("Stop Selling cancels a batch waiting on a " .. block, function()
+            A.SetOption("autoSellJunk", true); junk(3); openMerchant(); M.tick(.2)
+            if block == "cursor" then holdCursor() else M.targeting = true end
+            M.tick(.4)
+            local button = A.Operations.sellButton
+            eq(button:GetText(), "Stop Selling"); eq(button:IsEnabled(), true)
+            button:Fire("OnClick")
+            if block == "cursor" then ClearCursor() else M.targeting = false end
+            M.tick(3)
+            eq(M.saleAttempts, 1); eq(A.Operations.job, nil)
+        end)
+    end
+
     test("a manual batch reports stacks left for the next batch and why others stay", function()
         for slot = 1, 14 do mark("Item-J" .. slot, 0, slot, "junk", { itemID = 100 + slot }) end
         mark("Item-Changed", 0, 15, "junk", { itemID = 200 }); A.char.review["Item-Changed"] = true
@@ -227,5 +255,23 @@ return function(M, A, test, eq, mark)
         M.rejectSale = true; openMerchant(); A.Operations:PreviewJunk(); A.UI.confirm.accept:Fire("OnClick"); M.tick(3)
         report = A.Diagnostics:Report()
         assert(report:find("LastQueue=junk, completed=0, result=The client did not confirm", 1, true), report)
+    end)
+
+    test("mail diagnostics distinguish quest, refundable and bound stacks", function()
+        A.char.recipient = "Bankalt-Realm"
+        for i, example in ipairs({ { "quest", "quest items" }, { "refundable", "refundable" }, { "bound", "bound or of unknown binding" } }) do
+            local id = 310 + i
+            mailStack(i, { itemID = id, [example[1]] = true })
+            local report = A.Diagnostics:Report(id)
+            assert(report:find("Helper: kept, " .. example[2] .. ";", 1, true), report)
+        end
+        eq(#A.Operations:CollectMail(), 0)
+        mailStack(4, { itemID = 314 })
+        local canRefund = C_Item.CanBeRefunded
+        C_Item.CanBeRefunded = nil
+        local report = A.Diagnostics:Report(314)
+        local entries = A.Operations:CollectMail()
+        C_Item.CanBeRefunded = canRefund
+        assert(report:find("unavailable quest or refund status", 1, true), report); eq(#entries, 0)
     end)
 end

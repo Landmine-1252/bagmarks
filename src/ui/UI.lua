@@ -144,7 +144,8 @@ function UI.Window(name, title, width, height, parent, strata)
     return frame
 end
 
-function UI:Confirm(title, text, acceptText, callback)
+-- Cancel, Escape and closing all decline. cancelText names that choice.
+function UI:Confirm(title, text, acceptText, callback, cancelText)
     if not self.confirm then
         local f = self.Window("BagMarksConfirm", "BagMarks", 390, 340, nil, "FULLSCREEN_DIALOG")
         local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
@@ -165,7 +166,7 @@ function UI:Confirm(title, text, acceptText, callback)
             f:Hide()
             if action then action() end
         end)
-        self.Button(f, "Cancel", 160, 210, -298, function() f:Hide() end)
+        f.cancel = self.Button(f, "Cancel", 160, 210, -298, function() f:Hide() end)
         -- Escape, Cancel, and programmatic close all discard the pending action.
         f:SetScript("OnHide", function() f.callback = nil end)
         self.confirm = f
@@ -176,6 +177,7 @@ function UI:Confirm(title, text, acceptText, callback)
     f.content:SetHeight(math.max(240, f.body:GetStringHeight() + 10))
     f.scroll:SetVerticalScroll(0)
     f.accept:SetText(acceptText)
+    f.cancel:SetText(cancelText or "Cancel")
     f.callback = callback
     f:Show()
     f:Raise()
@@ -187,15 +189,15 @@ end
 
 local markActions = {
     locked = "Lock Item", junk = "Mark as Junk", mail = "Mark for Mail", disenchant = "Mark for Disenchanting",
+    auction = "Mark for Auction House",
 }
 
 local function ruleStatus(root, item)
-    local rule = A.db.rememberItemTypes and A.char.itemRules[item.itemID]
-    if rule and not A.IsFeatureEnabled(rule) then rule = nil end
-    if rule then
-        root:CreateTitle("Future copies will be marked " .. A.states[rule])
-    elseif not A.char.itemRules[item.itemID] and A.char.autoMarkMaterials and A.IsFeatureEnabled("mail")
-        and A.MailRoutes:ShouldMarkMaterial(item.itemID) then
+    local rule, key = A.Rules:Find(item.itemID, item.link, "mark")
+    if rule and A.db.rememberItemTypes and A.IsFeatureEnabled(rule.mark) then
+        root:CreateTitle("New copies: " .. A.states[rule.mark] .. " (" .. A.Rules:Describe(key) .. ")")
+    elseif not rule and A.char.autoMarkMaterials and A.IsFeatureEnabled("mail")
+        and A.MailRoutes:ShouldMarkMaterial(item.itemID, item.link) then
         root:CreateTitle("New stacks are marked Mail by your material settings.")
     end
 end
@@ -206,13 +208,11 @@ local function itemRuleActions(root, item, grouped)
             if A.IsEnabled() and A.IsFeatureEnabled("mail") then A.Settings:OpenItemRoutes(item.itemID) end
         end)
     end
-    if A.MailFeaturesEnabled() or A.IsFeatureEnabled("junk") then
-        root:CreateButton("Remember for future copies...", function()
-            if not A.IsEnabled() or not (A.MailFeaturesEnabled() or A.IsFeatureEnabled("junk")) then return end
-            local mark = not grouped and A.Store:Get(item.guid)
-            A.Settings:OpenItemRoutes(item.itemID, mark ~= "locked" and mark or false)
-        end)
-    end
+    root:CreateButton("Remember for future copies...", function()
+        if not A.IsEnabled() then return end
+        local mark = not grouped and A.Store:Get(item.guid)
+        A.Settings:OpenItemRoutes(item.itemID, mark or false)
+    end)
 end
 
 function UI:ItemChoices(root, item)

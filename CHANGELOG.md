@@ -1,5 +1,26 @@
 # BagMarks Changelog
 
+## 1.6.0 - Rules that lock and mail for you
+
+- **This version starts fresh.** Marks, rules, mail destinations and settings from earlier versions are cleared the first time each character logs in, and chat says so. Lock the items you want to protect again.
+- Item rules now match part of an item's name as well as an item ID. For example, **Name contains** `Scroll:` → Mail to your mage. Matching ignores case, and `*` stands for any text.
+- New **Auction House** mark, shown with a dollar sign in every icon theme. It sets items aside to sell, keeps them away from vendors, and can mail them to an **Auction alt** chosen in Mail settings. Turn it off in General if you don't use it.
+- Choose where small and medium marks sit on an item in Appearance: any corner, or the center.
+- The **Border** theme's outline is thicker and easier to see.
+- Rules can lock items. Choose **Locked** to protect every new copy, such as your Hearthstone or a set piece, as soon as it reaches your bags.
+- Each rule applies to all your characters or to one. Click the icon on a rule to switch. A character's own rules come before account rules. A "Mail to Mage" rule leaves the Mage's own copies in its bags.
+- When rules of the same kind overlap, the most specific one decides: an item rule beats a name rule, and longer name text beats shorter text. A mark and a mail recipient are decided separately.
+- BagMarks warns you when mail rules would send items in a loop between characters, such as your tailor forwarding linen back to the character that sent it. The rule list shows the loop, and stacks that would loop are not marked for Mail. Chat explains once per item.
+- After saving a new mark, BagMarks lists the unmarked stacks in your bags that the rule matches and offers to mark them now. Choose **New items only** to leave them alone.
+- The rule editor previews which items in your bags a name rule matches. The item menu shows which rule marks new copies.
+- After BagMarks sells a marked stack or the server accepts a letter, that stack's mark is removed from your saved data. Saves no longer grow with every sale and letter. Locked marks are always kept.
+- After a successful send, chat lists the items mailed to the recipient and adds up quantities across stacks in that letter.
+- Compare all twelve icon themes in Appearance and click a preview to apply it.
+- Picking up the stack being sold stops the sale. **Stop Selling** stays available while an automatic batch waits for the cursor or a spell target.
+- Turning on material marking in combat records the stacks already in your bags. Materials picked up afterward can receive their Mail mark when combat ends.
+- Mail diagnostics identify quest and refundable items that stay in your bags.
+- Item tooltips keep their BagMarks label during combat, matching the mark shown on the stack.
+
 ## 1.5.0 - Choose how your bags work
 
 - Turn Locked, Junk, Mail, and Disenchant on or off independently. The item menu and mark cycle follow your choices. Turning a feature off pauses its actions and hides its marks. Re-enable it to use your saved marks and rules again.

@@ -15,15 +15,9 @@ return function(M, A, test, eq, mark)
     end
 
     local function selectTheme(name)
-        A.Settings.themeChoice:Fire("OnClick")
-        for _, choice in ipairs(M.menu.choices) do
-            if choice.text == name then
-                choice.callback()
-                eq(A.Settings.themeChoice:GetText(), name)
-                return
-            end
-        end
-        error("Missing theme " .. name)
+        local button = A.Settings.themeButtons[name]
+        button:Fire("OnClick")
+        eq(button.selected, true)
     end
 
     local function paint(button, total)
@@ -109,6 +103,28 @@ return function(M, A, test, eq, mark)
         leaveCombat(); eq(badge.iconSize, "full"); eq(badge.icon:GetWidth(), 20)
     end)
 
+    test("Appearance shows all four marks for every theme before selection", function()
+        local s = A.Settings
+        s:Toggle(); s:SelectTab("Appearance")
+        local expected = UIParent:CreateTexture()
+        for _, theme in ipairs(A.themeOrder) do
+            local button = s.themeButtons[theme]
+            assert(button:IsVisible()); eq(button:GetText(), theme)
+            eq(button.indicator:IsShown(), theme == A.db.theme)
+            local count = 0
+            for _, icon in ipairs(M.frames) do
+                if icon:GetParent() == button and icon.texture then
+                    count = count + 1
+                    A.PaintIcon(expected, A.markOrder[count], theme)
+                    assert(icon:IsVisible()); eq(icon.texture, expected.texture)
+                    for channel = 1, 3 do eq(icon.color[channel], expected.color[channel]) end
+                end
+            end
+            eq(count, #A.markOrder)
+        end
+        eq(A.db.theme, A.defaults.theme)
+    end)
+
     test("full marks follow icon dimensions, scale and all themes", function()
         mark("Item-A", 0, 1, "locked")
         local button, overlay = nativeSlot(0, 1)
@@ -128,6 +144,8 @@ return function(M, A, test, eq, mark)
                 eq(overlay.icon:GetAlpha(), theme == "Border" and 1 or .6); eq(overlay.icon:GetWidth(), 48)
             end
             A.CycleTheme(); eq(A.db.theme, A.themeOrder[index % #A.themeOrder + 1])
+            eq(A.Settings.themeButtons[theme].selected, false)
+            eq(A.Settings.themeButtons[A.db.theme].selected, true)
         end
         A.Store:Set(A.API:Read(0, 1), nil); eq(overlay.icon:IsVisible(), false)
     end)
@@ -258,5 +276,42 @@ return function(M, A, test, eq, mark)
         A.SetOption("enabled", false); eq(overlay.icon:IsVisible(), false)
         A.SetOption("enabled", true); assert(overlay.icon:IsVisible())
         eq(A.Store:Get("Item-A"), "mail")
+    end)
+
+    test("marks sit at the chosen corner or the center for small and medium sizes", function()
+        mark("Item-A", 0, 1, "locked")
+        local button, overlay = nativeSlot(0, 1)
+        local s = A.Settings
+        s:Toggle(); s:SelectTab("Appearance")
+        eq(A.db.iconPosition, "TOPRIGHT"); eq(s.positionChoice:GetText(), "Top right")
+        local offsets = { TOPLEFT = { 1, -1 }, TOPRIGHT = { -1, -1 }, CENTER = { 0, 0 }, BOTTOMLEFT = { 1, 1 }, BOTTOMRIGHT = { -1, 1 } }
+        local function check(icon, host, inset, position)
+            local point = icon.point
+            eq(point[1], position); eq(point[2], host); eq(point[3], position)
+            eq(point[4], offsets[position][1] * inset); eq(point[5], offsets[position][2] * inset)
+        end
+        for _, size in ipairs({ "corner", "medium" }) do
+            A.SetOption("iconSize", size)
+            for _, option in ipairs(A.IconPositions) do
+                s.positionChoice:Fire("OnClick")
+                for _, choice in ipairs(M.menu.choices) do
+                    if choice.text == option[2] then choice.callback() end
+                end
+                eq(A.db.iconPosition, option[1]); eq(s.positionChoice:GetText(), option[2])
+                local inset = size == "corner" and 3 or 1
+                check(overlay.icon, size == "corner" and button or button.icon, inset, option[1])
+                check(s.previewMarks.junk, s.previewMarks.junk:GetParent(), inset, option[1])
+            end
+        end
+        A.SetOption("iconSize", "full")
+        eq(overlay.icon.anchored, button.icon); eq(s.positionChoice:IsEnabled(), false)
+        assert(s.iconSizeNote:GetText():find("cover the whole item icon", 1, true))
+        A.SetOption("iconSize", "corner"); eq(s.positionChoice:IsEnabled(), true)
+        -- A change made in combat waits for safe layout, like a size change.
+        combat(); A.SetOption("iconPosition", "TOPLEFT")
+        eq(overlay.icon.point[1], "BOTTOMRIGHT")
+        leaveCombat(); check(overlay.icon, button, 3, "TOPLEFT")
+        A.Store:Initialize(); eq(A.db.iconPosition, "TOPLEFT")
+        A.db.iconPosition = "MIDDLE"; A.Store:Initialize(); eq(A.db.iconPosition, "TOPRIGHT")
     end)
 end

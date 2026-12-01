@@ -46,7 +46,7 @@ local function helperStatus(item, state)
     local ok, blocker = pcall(A.Operations.Blocker, A.Operations, item, state)
     local status = not ok and "unknown" or blocker and ("kept, " .. (A.Operations.holdReasons[blocker] or value(blocker))) or "ready"
     if A.IsMailMark(state) then
-        local resolved, to, source = pcall(A.MailRoutes.Resolve, A.MailRoutes, item.itemID, state)
+        local resolved, to, source = pcall(A.MailRoutes.Resolve, A.MailRoutes, item.itemID, state, item.link)
         status = status .. "; destination=" .. (not resolved and "unknown"
             or ((to and "assigned" or "none") .. " (" .. value(source) .. ")"))
     end
@@ -62,10 +62,11 @@ function Diagnostics:Report(itemID)
         "Client=" .. value(read(GetBuildInfo)) .. "; combat=" .. value(A.InCombat()),
         "Enabled=" .. value(A.IsEnabled()) .. "; readOnly=" .. value(A.readOnly) .. "; itemAPI=" .. value(A.API.available),
         "Features: Locked=" .. value(A.IsFeatureEnabled("locked")) .. ", Junk=" .. value(A.IsFeatureEnabled("junk"))
-            .. ", Mail=" .. value(A.IsFeatureEnabled("mail")) .. ", Disenchant=" .. value(A.IsFeatureEnabled("disenchant")),
+            .. ", Mail=" .. value(A.IsFeatureEnabled("mail")) .. ", Disenchant=" .. value(A.IsFeatureEnabled("disenchant"))
+            .. ", AuctionHouse=" .. value(A.IsFeatureEnabled("auction")),
         "MarkingMode=" .. value(A.mode) .. "; gestureActive=" .. value(read(A.Interaction.Active, A.Interaction)),
         "Controls=" .. A.Interaction:Hint(),
-        "Theme=" .. value(A.db.theme) .. "; markSize=" .. value(A.MarkSize())
+        "Theme=" .. value(A.db.theme) .. "; markSize=" .. value(A.MarkSize()) .. "; position=" .. value(A.db.iconPosition)
             .. "; icons=" .. value(A.db.overlays) .. "; labels=" .. value(A.db.tooltips),
         "EllesmereRegistered=" .. value(A.Ellesmere.registered ~= nil),
         "EllesmereRefreshEnabled=" .. value(EUI_Bags and EUI_Bags.refreshEnabled),
@@ -82,7 +83,9 @@ function Diagnostics:Report(itemID)
             .. "; autoMarkMaterials=" .. value(A.char.autoMarkMaterials)
             .. "; mailAutofill=" .. value(A.db.autoFillRecipient)
             .. "; mailAutoAttach=" .. value(A.db.autoAttachMail)
-            .. "; recipientConfigured=" .. value(A.char.recipient ~= "" or next(A.db.mailRoutes) ~= nil or next(A.db.itemRecipients) ~= nil),
+            .. "; recipientConfigured=" .. value(A.char.recipient ~= "" or next(A.db.mailRoutes) ~= nil or A.Rules:HasRecipients()),
+        "Rules: item=" .. value((A.Rules:Counts())) .. ", name=" .. value(select(2, A.Rules:Counts()))
+            .. "; character item=" .. value(select(3, A.Rules:Counts())) .. ", name=" .. value(select(4, A.Rules:Counts())),
         "Mail draft: senderKnown=" .. value(A.MailRoutes:PlayerAddress() ~= nil)
             .. ", composeVisible=" .. value(SendMailFrame and SendMailFrame:IsVisible() or false)
             .. ", waitingForSender=" .. value(A.Mail.pending and A.Mail.pending.waitingForSender or false),

@@ -39,6 +39,7 @@ function A.Mail:OpenMailbox()
     local opening = not A.mailOpen
     A.mailOpen = true
     if opening then
+        self.received = nil
         A.Operations:NewVisit("mail")
         A.Protection:Refresh()
     end
@@ -69,7 +70,7 @@ function A.Slash(message)
     elseif command == "debug" then A.Diagnostics:Open(message:match("^%s*%S+%s*(.-)%s*$"))
     elseif command == "reset" then
         local shortcut = A.Interaction.modifierLabels[A.defaults.modifier] .. " + " .. A.Interaction.buttonLabels[A.defaults.mouseButton]
-        A.UI:Confirm("Reset BagMarks settings?", "Restore all four features and the default controls. Clear shared mail destinations and reset this character's mail preferences.\n\nYour marks, remembered items and keybindings are kept.\n\nDefault shortcut: " .. shortcut, "Reset settings", function() A.Store:ResetSettings() end)
+        A.UI:Confirm("Reset BagMarks settings?", "Restore all features and the default controls. Clear shared mail destinations and reset this character's mail preferences.\n\nYour marks, remembered items and keybindings are kept.\n\nDefault shortcut: " .. shortcut, "Reset settings", function() A.Store:ResetSettings() end)
     else
         A.Print("/bm opens settings. Use /bm mode to mark several items.")
         A.Print("/bm minimap toggles the minimap button. /bm theme changes your icons.")
@@ -94,6 +95,9 @@ local function initialize()
     A.Protection:ObserveBulkSales()
     A.Mail:InstallHooks()
     A.Operations:CreateButtons()
+    if A.Store.freshStart then
+        A.Print("BagMarks " .. A.version .. " starts fresh. Marks, rules and settings from earlier versions were cleared. Lock the items you want to protect again.")
+    end
     if A.readOnly then A.Print("Saved data belongs to a newer version. BagMarks is inactive and has preserved it.")
     elseif not A.API.available then A.Print("Required modern inventory APIs are missing. Item marking and helpers are inactive.") end
     queueRefresh(true)

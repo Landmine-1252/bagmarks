@@ -178,12 +178,14 @@ test("increased marked stack is quarantined even when source was not observable"
     eq(A.char.review["Item-J"], true)
 end)
 
-test("corrupt settings sanitize and schema zero migrates", function()
-    BagMarksDB = { theme = "wrong", enabled = "yes", angle = 0/0, recipient = "  Name|\n  " }
-    BagMarksCharDB = { marks = { [123] = "locked", ["Item-A"] = "locked", ["Item-X"] = { state = "bad" } }, observed = "broken" }
+test("corrupt current settings and marks are sanitized", function()
+    BagMarksDB = { schema = A.schema, theme = "wrong", enabled = "yes", angle = 0/0 }
+    BagMarksCharDB = { schema = A.schema, recipient = "  Name|\n  ", observed = "broken",
+        marks = { [123] = { state = "locked" }, ["Item-A"] = { state = "locked" }, ["Item-S"] = "locked", ["Item-X"] = { state = "bad" } } }
     A.Store:Initialize()
-    eq(A.db.theme, "Colorful"); eq(A.db.enabled, true); eq(A.db.angle, 220); eq(A.db.previousRecipient, "Name"); eq(A.char.recipient, "")
-    eq(A.Store:Get("Item-A"), "locked"); eq(A.Store:Get("Item-X"), nil); eq(A.char.marks[123], nil)
+    eq(A.Store.freshStart, false)
+    eq(A.db.theme, "Colorful"); eq(A.db.enabled, true); eq(A.db.angle, 220); eq(A.char.recipient, "Name")
+    eq(A.Store:Get("Item-A"), "locked"); eq(A.Store:Get("Item-X"), nil); eq(A.Store:Get("Item-S"), nil); eq(A.char.marks[123], nil)
 end)
 
 test("unknown future schema is preserved and disables actions", function()
@@ -376,7 +378,7 @@ test("Ellesmere grouped clicks choose a GUID even with cycle mode enabled", func
     overlay:Fire("OnClick", "RightButton"); M.menu.checks[1].callback()
     M.menuButton(M.menu, "Lock").callback(); assert(overlay.icon:IsShown())
     overlay:Fire("OnClick", "RightButton")
-    M.menuButton(M.menu, "Backpack, slot 2 (7) - Locked").choices[5].callback()
+    M.menuButton(M.menu, "Backpack, slot 2 (7) - Locked").choices[6].callback()
     eq(overlay.icon:IsShown(), false)
     eq(A.Store:Get("Item-A"), "locked"); eq(A.Store:Get("Item-B"), nil)
 end)
@@ -510,7 +512,7 @@ for _, bagUI in ipairs({ "Blizzard", "Ellesmere" }) do
         M.item("Item-Cloth6", 0, 6, { itemID = 2589, count = 6 })
         M.menuButton(picker, "Mark for Mail").callback()
         for i = 1, 6 do eq(A.Store:Get("Item-Cloth" .. i), (i == 2 or i == 4) and "mail" or nil) end
-        eq(A.char.itemRules[2589], nil)
+        eq(A.Rules:IDMark(2589), nil)
         if grouped then paintEllesmere(button, 21) end
         picker = open()
         eq(picker.checks[5].selected(), false); eq(picker.checks[3].selected(), not grouped)
@@ -529,7 +531,7 @@ test("Select all toggles eligible stacks and excludes Locked, paused and reviewe
     local picker = M.menuButton(M.menu, "Choose stacks...")
     eq(#picker.checks, 3)
     eq(M.menuButton(picker, "Backpack, slot 3 (1) - Junk (Feature off)").enabled, false)
-    eq(#M.menuButton(picker, "Backpack, slot 4 (1) - Unmarked (Needs review)").choices, 4)
+    eq(#M.menuButton(picker, "Backpack, slot 4 (1) - Unmarked (Needs review)").choices, 5)
     local all = picker.checks[1]
     all.callback(); eq(all.selected(), true)
     all.callback(); eq(all.selected(), false); eq(M.menuButton(picker, "Mark for Mail").enabled(), false)
@@ -576,7 +578,7 @@ test("context selection follows GUID instead of a stale menu slot", function()
     local overlay = A.Bags.overlays[button]
     A.Bags:Click(overlay, "RightButton")
     eq(M.menu.owner, button, "menu must survive release of the modifier")
-    eq(M.menu.choices[5].selected(), true)
+    eq(M.menu.choices[6].selected(), true)
     M.bags[0][2] = item; M.item("Item-B", 0, 1)
     M.menu.choices[1].callback()
     eq(A.Store:Get("Item-A"), "locked"); eq(A.Store:Get("Item-B"), nil)
@@ -789,16 +791,22 @@ test("idle visible-bag discovery avoids repeated GUID queries", function()
     eq(M.reads, reads)
 end)
 
-test("schema one migration preserves disabled settings and supplies new defaults", function()
-    BagMarksDB = { schema = 1, enabled = false, minimap = false, tooltips = false, overlays = false,
-        modifier = "SHIFT", recipient = "Bankalt-Realm", theme = "Minimal" }
-    BagMarksCharDB = { schema = 1, marks = { ["Item-L"] = { state = "locked", itemID = 100 } } }
-    A.Store:Initialize()
-    eq(A.db.schema, A.schema); eq(A.char.schema, A.schema)
-    eq(A.db.enabled, false); eq(A.db.minimap, false); eq(A.db.tooltips, false); eq(A.db.overlays, false)
-    eq(A.db.mouseButton, "RightButton"); eq(A.db.markingAction, "menu"); eq(A.db.autoFillRecipient, true)
-    eq(A.db.modifier, "SHIFT"); eq(A.db.previousRecipient, "Bankalt-Realm"); eq(A.char.recipient, ""); eq(A.Store:Get("Item-L"), "locked")
-end)
+for _, old in ipairs({ { schema = 1 }, { schema = A.schema - 1 }, {} }) do
+    test("a save from an earlier version starts fresh, schema " .. tostring(old.schema), function()
+        local account = { schema = old.schema, enabled = false, minimap = false, modifier = "SHIFT", theme = "Minimal",
+            mailRoutes = { cloth = "Tailor-Realm" }, rules = { ids = { [100] = { mark = "junk" } } } }
+        BagMarksDB = account
+        BagMarksCharDB = { schema = old.schema, recipient = "Bankalt-Realm", marks = { ["Item-L"] = { state = "locked", itemID = 100 } } }
+        M.messages = {}; A.eventFrame:Fire("OnEvent", "ADDON_LOADED", "BagMarks")
+        assert(M.messages[1] and M.messages[1]:find("starts fresh", 1, true), M.messages[1])
+        eq(A.Store.freshStart, true); eq(A.db.schema, A.schema); eq(A.char.schema, A.schema)
+        eq(A.db.enabled, true); eq(A.db.minimap, true); eq(A.db.modifier, A.defaults.modifier); eq(A.db.theme, A.defaults.theme)
+        eq(next(A.db.mailRoutes), nil); eq(A.Rules:HasMarks(), false); eq(A.char.recipient, ""); eq(A.Store:Get("Item-L"), nil)
+        eq(BagMarksDB, A.db); eq(BagMarksCharDB, A.char)
+        -- The next login reads the current save without another notice.
+        A.Store:Initialize(); eq(A.Store.freshStart, false)
+    end)
+end
 
 test("new options persist and invalid input preferences recover safely", function()
     A.db.modifier, A.db.mouseButton, A.db.markingAction, A.db.autoFillRecipient = "ALT-CTRL", "Button5", "cycle", false
@@ -810,8 +818,8 @@ test("new options persist and invalid input preferences recover safely", functio
     eq(A.db.modifier, "CTRL-SHIFT"); eq(A.db.mouseButton, "RightButton"); eq(A.db.markingAction, "menu")
 end)
 
-test("upgrading preserves the player's saved Alt shortcut", function()
-    BagMarksDB = { schema = 2, modifier = "ALT", mouseButton = "RightButton", markingAction = "menu" }
+test("a saved Alt shortcut works after a reload", function()
+    BagMarksDB = { schema = A.schema, modifier = "ALT", mouseButton = "RightButton", markingAction = "menu" }
     A.Store:Initialize()
     eq(A.db.modifier, "ALT")
     A.Settings:Toggle(); A.Settings:SelectTab("Marking")
@@ -841,7 +849,7 @@ test("each mouse button captures only its selected exact modifier chord", functi
                 end
                 M.menu = nil
                 overlay:Fire("OnClick", selected[1])
-                assert(M.menu and M.menu.choices[5].selected(), "configured click must open the menu")
+                assert(M.menu and M.menu.choices[6].selected(), "configured click must open the menu")
             end
         end
     end
@@ -869,7 +877,7 @@ test("cycling locks first and rotates the selected instance through all marks", 
     A.SetOption("mouseButton", "Button4"); A.SetOption("markingAction", "cycle")
     M.ctrl, M.shift = true, true; A.Bags:Refresh(); local overlay = A.Bags.overlays[button]
     M.menu = nil
-    for _, state in ipairs({ "locked", "junk", "mail", "disenchant", false }) do
+    for _, state in ipairs({ "locked", "junk", "mail", "disenchant", "auction", false }) do
         overlay:Fire("OnClick", "Button4")
         eq(A.Store:Get("Item-A"), state or nil); eq(A.Store:Get("Item-B"), nil)
         eq(item.held, nil, "mark cycling must not freeze normal item use")
@@ -1085,5 +1093,7 @@ dofile("tests/combat_icons.lua")(M, A, test, eq, mark)
 dofile("tests/hover.lua")(M, A, test, eq, mark)
 dofile("tests/icon_size.lua")(M, A, test, eq, mark)
 dofile("tests/diagnostics.lua")(M, A, test, eq, mark)
+dofile("tests/rules.lua")(M, A, test, eq, mark)
+dofile("tests/auction.lua")(M, A, test, eq, mark)
 
 print(string.format("%d mocked tests passed under %s. No in-game or taint testing was performed.", passed, _VERSION))

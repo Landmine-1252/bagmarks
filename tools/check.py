@@ -58,6 +58,7 @@ for name, (expected_width, expected_height) in texture_sizes(addon_version).item
     assert min(alpha) == 0 and max(alpha) == 255, "Texture needs transparent and opaque pixels"
     if name == "Border":
         assert alpha[16 * width + 16] == 0 and alpha[16 * width] == 255, "Border must frame a clear center"
+        assert alpha[16 * width + 4] > 200, "Border needs its thicker five-pixel band"
     if name == "Circles":
         assert alpha[16 * width + 16] == 255 and alpha[0] == 0, "Circles must have a solid center and clear corners"
 icon_path = re.search(r"^## IconTexture: (.+)$", toc, re.MULTILINE)[1]

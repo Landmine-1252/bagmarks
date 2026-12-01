@@ -21,6 +21,51 @@ return function(M, A, test, eq, mark)
         M.tick(0)
     end
 
+    local function receipts()
+        local list = {}
+        for _, message in ipairs(M.messages) do
+            local receipt = message:match("|r (Mailed .+)")
+            if receipt then list[#list + 1] = receipt end
+        end
+        return list
+    end
+
+    test("a confirmed letter reports its recipient and sums the submitted item quantities once", function()
+        stack(1, { itemID = 2589, name = "Linen Cloth", count = 20 })
+        stack(2, { itemID = 2589, name = "Linen Cloth", count = 7 })
+        stack(3, { itemID = 2770, name = "Copper Ore", count = 3 })
+        openSend(); M.tick(1)
+        eq(#receipts(), 0)
+        SendMailMailButton:Fire("PreClick")
+        M.playerSending = true; SendMailFrame_SendMail(); M.playerSending = nil
+        event("MAIL_FAILED"); eq(#receipts(), 0)
+        ClickSendMailItemButton(3, true)
+        M.attachments[4] = { itemID = 785, name = "Mageroyal", count = 2 }
+        M.attachments[5] = { itemID = 1001, name = "Sword of the Bear", count = 1 }
+        M.attachments[6] = { itemID = 1001, name = "Sword of the Eagle", count = 1 }
+        typeText(SendMailNameEditBox, "Tailor")
+        SendMailMailButton:Fire("PreClick")
+        M.playerSending = true; SendMailFrame_SendMail(); M.playerSending = nil
+        eq(#receipts(), 0)
+        M.attachments = {}; SendMailNameEditBox:SetText("")
+        event("MAIL_SEND_SUCCESS"); event("MAIL_SEND_SUCCESS"); M.tick(1)
+        local list = receipts()
+        eq(#list, 1); eq(list[1], "Mailed Linen Cloth x27, Mageroyal x2, Sword of the Bear x1, Sword of the Eagle x1 to Tailor.")
+    end)
+
+    test("mail receipts handle missing item details and stay quiet for letters without items", function()
+        A.db.autoAttachMail = false
+        openSend(); M.tick(0)
+        M.attachments[1] = { itemID = 2589, uncached = true, count = 5 }
+        M.attachments[2] = { itemID = 2770, name = "Copper Ore" }
+        M.playerSending = true; SendMailFrame_SendMail(); M.playerSending = nil
+        M.attachments = {}; event("MAIL_SEND_SUCCESS"); M.tick(1)
+        local list = receipts()
+        eq(#list, 1); eq(list[1], "Mailed Item 2589 x5, Copper Ore (quantity unavailable) to Bankalt.")
+        sendWithLateSlots(); M.tick(1)
+        eq(#receipts(), 1)
+    end)
+
     test("turning off Mail leaves the native draft and saved assignments alone", function()
         A.Store:SetMailRoute("cloth", "Tailor")
         local linen = stack(1, { itemID = 2589, class = 7, subclass = 5 })

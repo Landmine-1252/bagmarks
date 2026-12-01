@@ -16,14 +16,15 @@ Mark an item where you already use it, in your bags. BagMarks can protect a favo
 | **Junk** | Adds eligible stacks to **Sell Marked Junk** at a merchant. You review the sale first. |
 | **Mail** | Reserves the stack for its recipient. Open **Send Mail** to prepare the letter. |
 | **Disenchant** | Sets gear aside for your disenchanter. Choose a recipient to mail it, or leave the recipient blank to keep it in your bags. |
+| **Auction House** | Sets items aside to sell on the Auction House, marked with a dollar sign. Choose an **Auction alt** in Mail to send them there, or leave it blank to keep them in your bags. |
 
-**Choose your features in Settings → AddOns → BagMarks, or in `/bm` → General.** For example, turn off Junk to keep using your usual seller. Its marks disappear from your bags and its sell button disappears from the merchant. Turn it back on to resume using your saved marks and rules. All four features start available when you first install BagMarks or upgrade from 1.1. Your choices apply across characters.
+**Choose your features in Settings → AddOns → BagMarks, or in `/bm` → General.** For example, turn off Junk to keep using your usual seller. Its marks disappear from your bags and its sell button disappears from the merchant. Turn it back on to resume using your saved marks and rules. Every feature starts available when you first install BagMarks. Your choices apply across characters.
 
 ## Mail two of five stacks
 
 Open the mark menu on one stack of Linen Cloth. Select **Choose stacks…**, check a second stack, and click **Mark for Mail**. On a single bag slot, the clicked stack starts checked. On an Ellesmere combined row, choose the physical stacks by their quantities and locations. **Select all** checks the eligible matching stacks in your carried bags, or in the current bank tab if you started there.
 
-Each selection is for this action only. A sixth stack follows any item or material rule you already set. If all five stacks are already attached to a letter, right-click the three you want to keep, then click **Send**. Those three keep their marks for a later visit.
+Each selection is for this action only. A sixth stack follows any item or material rule you already set. If all five stacks are already attached to a letter, right-click the three you want to keep, then click **Send**. Those three keep their marks for a later visit. Once the send succeeds, chat lists the recipient and the total quantity of each item in that letter.
 
 ## Send cloth to your tailor and ore to your smith
 
@@ -35,23 +36,39 @@ Material marking starts off. Turning it on leaves existing stacks alone until yo
 
 **Send a one-time letter.** Mark the items **Mail**, type the recipient's full name into an empty letter, and click **Attach Marked Items**. If no eligible marked stacks are assigned to that address, BagMarks takes eligible Mail stacks that have no destination. Items assigned to someone else stay in your bags. For repeat deliveries, choose **Set up mail** on an unaddressed draft or open the Mail settings.
 
-**Other destinations.** Set an **Account default** to send unmatched Mail items to a bank alt. A **Character override** replaces that default for the current sender. An item-specific recipient takes priority, followed by its category, then the sender's default. Recipes can use a profession override, a recipe default, or the related material recipient. **Disenchant** uses only the designated disenchanter.
+**Other destinations.** Set an **Account default** to send unmatched Mail items to a bank alt. A **Character override** replaces that default for the current sender. A rule's recipient takes priority, followed by the item's category, then the sender's default. Recipes can use a profession override, a recipe default, or the related material recipient. **Disenchant** uses only the designated disenchanter.
 
 **Prepare mail by hand.** Turn off **Attach marked items** to start each letter with **Attach Marked Items**. If you turn off **Fill the To field** too, type the name first. BagMarks matches stacks to that address. BagMarks skips replies, keeps a subject you typed, and pauses batching if you remove an attachment.
 
-## Remember recurring items
+## Let rules lock and mail for you
 
-To mail future Light Feathers, open a feather's mark menu, choose **Remember for future copies…**, select **Mail**, and save the rule. New feathers on this character receive the mark. Other characters can keep theirs. Junk and Disenchant also support future-copy rules. Locked always protects the stacks you explicitly select.
+A rule marks every new copy of an item as soon as it reaches your bags. Open an item's mark menu and choose **Remember for future copies…**, or click **Add rule** in **Item rules**.
 
-**Clear Mark** clears the selected stack. To change what happens to future pickups, edit the rule in **Item rules**. A future mark belongs to the current character. An item-specific mail destination is shared across your account. **General → Apply saved item rules** pauses or resumes future marks across characters. Your saved rules and their previous on/off setting carry over on upgrade.
+**Match an item or a name.** Choose **Item ID** to match one item, or **Name contains** to match every item whose name includes some text. Matching ignores case, and `*` stands for any text, so `Scroll*Agility` matches *Scroll of Agility II*. The editor shows which items in your bags a name rule matches.
+
+**Then choose what happens.** Pick a mark for new copies: **Locked**, **Mail**, **Junk**, **Disenchant** or **Auction House**. For Mail, you can also name a recipient. Examples:
+
+- **Item ID** Hearthstone → **Locked**. Every Hearthstone you get is protected from selling, mailing and deleting.
+- **Name contains** `Scroll:` → **Mail** to your mage. New scrolls on any character are marked and attach the next time you open Send Mail.
+- **Name contains** `Linen` → **Mail** to your tailor. The tailor keeps its own linen.
+
+**Choose who a rule is for.** Each rule shows an icon: a group for all your characters, a single head for this character only. Click it to switch. Use a character rule for exceptions, such as keeping linen on your tailor while every other character mails it. This character's rules come before account rules. A character's first login records its existing stacks without marking them.
+
+**When rules overlap, the most specific one wins.** An item rule beats a name rule, and longer name text beats shorter text. The mark and the recipient are decided separately, so a name rule's recipient still applies to an item whose mark comes from its item rule. The item menu shows which rule marks new copies.
+
+**No mail loops.** A Mail rule leaves items in the recipient's own bags. If your rules would send an item around in a circle, for example Main mails linen to Tailor and Tailor forwards it back to Main, BagMarks warns you when you save the rule, the rule list shows the loop, and the stack stays unmarked. A Mail rule without a recipient uses each character's mail settings and doesn't mark mail that character receives.
+
+**Mark what you already have.** After you save a new mark, BagMarks lists the unmarked stacks in your bags that the rule matches and offers to mark them. Choose **New items only** to leave them alone. Stacks you marked yourself always keep their marks.
+
+**Clear Mark** clears the selected stack. To change future pickups, edit the rule in **Item rules**. **General → Apply saved item rules** pauses or resumes rule marks on every character. Mail recipients in rules keep working while marks are paused.
 
 ## Sell junk
 
 At a merchant, click **Sell Marked Junk** to review up to 12 stacks and their value. The preview and the chat message after the sale tell you how many more stacks can sell in your next batch. If you'd like to skip the preview on future visits, enable **Automatically sell marked junk** in General. It starts off. Click **Stop Selling** to keep the rest of a running batch. Both sale options respect the game's per-bag junk-selling exclusions.
 
-**A dimmed mark needs review.** If a Junk or Mail stack grows or changes after you mark it, BagMarks keeps the mark but leaves the stack in your bags, because it can't tell whether the new items belong with it. The mark dims, and the merchant or mailbox tells you once per visit. Reapply the mark to include the stack. To let future pickups join automatically, use **Remember for future copies…**.
+**A dimmed mark needs review.** If a Junk or Mail stack grows or changes after you mark it, BagMarks keeps the mark but leaves the stack in your bags, because it can't tell whether the new items belong with it. The mark dims, and the merchant or mailbox tells you once per visit. Reapply the mark to include the stack. To let future pickups join automatically, save a rule for the item.
 
-At merchants, active Locked, Mail, and Disenchant marks also help reserve those stacks from other sellers. Some client actions can bypass an addon's holds. If another seller takes a protected stack, BagMarks attempts to recover that exact stack while it's still in buyback. [Protection details and limits](docs/API_COMPATIBILITY.md)
+At merchants, active Locked, Mail, Disenchant, and Auction House marks also help reserve those stacks from other sellers. Some client actions can bypass an addon's holds. If another seller takes a protected stack, BagMarks attempts to recover that exact stack while it's still in buyback. [Protection details and limits](docs/API_COMPATIBILITY.md)
 
 ## Mark several items quickly
 
@@ -59,10 +76,10 @@ Right-click the minimap button or type **`/bm mode`**. Use your marking mouse bu
 
 In **Marking**, choose your mouse shortcut or switch its action to **Cycle marks**. Cycling visits only the features you use. You can also bind **Cycle hovered item** and change marks with a keypress. Both keyboard actions start unbound. An Ellesmere combined row opens the stack picker even in cycle mode. Its icon column must be visible in list view.
 
-**Appearance** controls icon style, size, and tooltip labels. You can hide the minimap button and open settings from the game's AddOns compartment or with **`/bm`**.
+**Appearance** controls icon style, size, position, and tooltip labels. Small and medium marks can sit in any corner of the item icon or in its center. You can hide the minimap button and open settings from the game's AddOns compartment or with **`/bm`**.
 
 ## Install or update
 
-Extract the **BagMarks** folder from the release ZIP into your WoW Forever `Interface/AddOns` folder and restart the game. To update, replace the addon folder. Existing characters keep their marks, mail destinations, shortcuts, and preferences. [Download a release](https://github.com/Landmine-1252/bagmarks/releases) · [What's new](CHANGELOG.md)
+Extract the **BagMarks** folder from the release ZIP into your WoW Forever `Interface/AddOns` folder and restart the game. To update, replace the addon folder. Updates keep your marks, rules, mail destinations, shortcuts, and preferences. Version 1.6.0 is the exception: it starts fresh and clears saved data from earlier versions. [Download a release](https://github.com/Landmine-1252/bagmarks/releases) · [What's new](CHANGELOG.md)
 
 For the full command list, use **`/bm help`**. To report a problem, run **`/bm debug`**, copy the report, and include which bag UI you use and what you expected to happen. [Report an issue](https://github.com/Landmine-1252/bagmarks/issues) · [Build and test](docs/TESTING.md) · [MIT license](LICENSE)

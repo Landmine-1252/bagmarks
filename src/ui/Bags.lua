@@ -162,7 +162,7 @@ function Bags:Layout(button, overlay)
             local extent = math.min(target:GetWidth(), target:GetHeight()) * target:GetEffectiveScale() / overlay.icon:GetEffectiveScale()
             local side = A.MediumMarkSize(extent)
             overlay.icon:SetSize(side, side)
-            overlay.icon:SetPoint("TOPRIGHT", target, "TOPRIGHT", -1, -1)
+            A.PlaceIcon(overlay.icon, target, 1)
         else
             overlay.icon:SetAllPoints(target)
         end
@@ -172,13 +172,13 @@ function Bags:Layout(button, overlay)
     else
         local iconSize = shown and host:GetWidth() < 28 and 12 or 14
         overlay.icon:SetSize(iconSize, iconSize)
-        overlay.icon:SetPoint("TOPRIGHT", iconHost, "TOPRIGHT", -3, -3)
+        A.PlaceIcon(overlay.icon, iconHost, 3)
         overlay.icon:SetDrawLayer("OVERLAY", 7)
     end
     if shown then self:WatchIconHost(button, overlay, host) end
     -- Keep the applied layout separately from the saved preference. During
     -- combat, a new size waits for safe reparenting/anchoring after combat ends.
-    overlay.iconSize, overlay.iconTarget = size, target
+    overlay.iconSize, overlay.iconTarget, overlay.iconPosition = size, target, A.db.iconPosition
 end
 
 function Bags:Attach(button, force)
@@ -314,10 +314,12 @@ function Bags:Discover()
 end
 
 function Bags:Tooltip(tooltip)
-    if not A.CanAct() then return end
+    if not A.IsEnabled() then return end
     local owner = tooltip:GetOwner()
     if not owner or not self.overlays[owner] then return end
-    local item = self:Read(owner)
+    -- Combat icons repaint from the slot's live GUID. Describe that same
+    -- readable identity so a visible mark keeps its explanation in combat.
+    local item = self:Read(owner, true)
     if not item then return end
     local state = A.Store:Get(item.guid)
     -- Release an earlier context hold before an ordinary use/equip click, even
@@ -329,7 +331,7 @@ function Bags:Tooltip(tooltip)
     if shown and shown.total then
         local hasLocked, count, mixed, review
         state, hasLocked, count, mixed, review = A.Ellesmere:GroupState(owner, item)
-        local label = A.IsMailMark(state) and A.MailRoutes:Tooltip(item.itemID, state) or A.states[state]
+        local label = A.IsMailMark(state) and A.MailRoutes:Tooltip(item.itemID, state, item.link) or A.states[state]
         tooltip:AddLine("BagMarks: " .. (mixed and "Mixed marks" or label or "Normal")
             .. " (" .. count .. " stacks)", 1, .82, .3)
         tooltip:AddLine("Use your marking shortcut to choose stacks.", 1, 1, 1, true)
@@ -339,7 +341,7 @@ function Bags:Tooltip(tooltip)
     end
     if state then
         local color = A.Themes[A.db.theme][state]
-        local label = A.IsMailMark(state) and A.MailRoutes:Tooltip(item.itemID, state) or A.states[state]
+        local label = A.IsMailMark(state) and A.MailRoutes:Tooltip(item.itemID, state, item.link) or A.states[state]
         tooltip:AddLine("BagMarks: " .. label, color[1], color[2], color[3])
         if state == "locked" then
             tooltip:AddLine("Use and equip normally. Clear this mark to sell, mail, trade, or delete.", 1, .82, .5, true)

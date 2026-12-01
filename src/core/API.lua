@@ -195,17 +195,18 @@ end
 
 -- Unknown quest/refund status excludes an item from automated sale or mail.
 function API:IsQuest(item)
-    if not C_Container.GetContainerItemQuestInfo then return true end
+    if not C_Container.GetContainerItemQuestInfo then return end
     local ok, info = pcall(C_Container.GetContainerItemQuestInfo, item.bag, item.slot)
-    if not ok or not A.Safe(info) or type(info) ~= "table" then return true end
-    if not A.Safe(info.isQuestItem) or not A.Safe(info.questID) then return true end
-    return info.isQuestItem ~= false or info.questID ~= nil
+    if not ok or not A.Safe(info) or type(info) ~= "table" then return end
+    if not A.Safe(info.isQuestItem) or not A.Safe(info.questID) then return end
+    if info.questID ~= nil then return true end
+    if type(info.isQuestItem) == "boolean" then return info.isQuestItem end
 end
 
 function API:Refundable(item)
-    if not C_Item.CanBeRefunded then return true end
+    if not C_Item.CanBeRefunded then return end
     local ok, result = pcall(C_Item.CanBeRefunded, item.location)
-    return not ok or not A.Safe(result) or result ~= false
+    if ok and A.Safe(result) and type(result) == "boolean" then return result end
 end
 
 function API:SellPrice(item)
@@ -230,13 +231,11 @@ function API:BagAllowsJunkSale(bag)
     if ok and A.Safe(excluded) and type(excluded) == "boolean" then return not excluded end
 end
 
-function API:CanMail(item)
-    -- Conservative: soulbound, account-bound, quest, refundable and unknown items are manual-only.
+function API:HasMailableBinding(item)
     if item.bound ~= false or not C_Item.IsBound or not C_Item.IsItemBindToAccount then return false end
     local ok, bound = pcall(C_Item.IsBound, item.location)
     local accountOK, account = pcall(C_Item.IsItemBindToAccount, item.link or item.itemID)
     return ok and accountOK and A.Safe(bound) and A.Safe(account) and bound == false and account == false
-        and not self:IsQuest(item) and not self:Refundable(item)
 end
 
 function API:MerchantReady()

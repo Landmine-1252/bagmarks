@@ -4,19 +4,21 @@ local addonName, A = ...
 A.name = addonName
 A.version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version") or "unknown"
 -- SavedVariables format version, independent of the addon release number.
-A.schema = 10
-A.states = { locked = "Locked", junk = "Junk", mail = "Mail", disenchant = "Disenchant" }
-A.markOrder = { "locked", "junk", "mail", "disenchant" }
+A.schema = 11
+A.states = { locked = "Locked", junk = "Junk", mail = "Mail", disenchant = "Disenchant", auction = "Auction House" }
+A.markOrder = { "locked", "junk", "mail", "disenchant", "auction" }
 
+-- Marks that reserve a stack for another character. Disenchant and Auction
+-- House go only to their specialist recipient, or stay in the bags.
 function A.IsMailMark(state)
-    return state == "mail" or state == "disenchant"
+    return state == "mail" or state == "disenchant" or state == "auction"
 end
 
 -- Store.lua fills missing/invalid options from these values and keeps valid
 -- saved choices, including shortcuts selected before a default changed.
 A.defaults = {
     enabled = true, minimap = true, tooltips = true, overlays = true, iconSize = "corner",
-    modifier = "CTRL-SHIFT", mouseButton = "RightButton", markingAction = "menu",
+    iconPosition = "TOPRIGHT", modifier = "CTRL-SHIFT", mouseButton = "RightButton", markingAction = "menu",
     autoFillRecipient = true, autoAttachMail = true, autoSellJunk = false, theme = "Colorful", angle = 220,
     rememberItemTypes = true, -- Only explicitly saved item rules apply.
 }
@@ -44,12 +46,16 @@ function A.IsFeatureEnabled(state)
 end
 
 function A.MailFeaturesEnabled()
-    return A.IsFeatureEnabled("mail") or A.IsFeatureEnabled("disenchant")
+    return A.IsFeatureEnabled("mail") or A.IsFeatureEnabled("disenchant") or A.IsFeatureEnabled("auction")
 end
 
 function A.AnyFeatureEnabled()
     local features = A.db and A.db.features
-    return features and (features.locked or features.junk or features.mail or features.disenchant)
+    if not features then return end
+    for _, state in ipairs(A.markOrder) do
+        if features[state] then return true end
+    end
+    return false
 end
 
 function A.IsEnabled()

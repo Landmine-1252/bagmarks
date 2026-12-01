@@ -27,7 +27,7 @@ return function(M, A, test, eq, mark)
         local unmodified = UnitNameUnmodified
         UnitNameUnmodified = function() return "Aster" end
         A.char.recipient = "Aster Tailor-Realm"
-        A.db.itemRecipients[2770] = "Aster Smith-Realm"
+        A.db.rules.ids[2770] = { to = "Aster Smith-Realm" }
         mark("Item-OwnOre", 0, 1, "mail", { itemID = 2770 })
         local cloth = mark("Item-FallbackCloth", 0, 2, "mail", { itemID = 2589 })
         openDraft()
@@ -41,7 +41,7 @@ return function(M, A, test, eq, mark)
     test("regional mail can verify the sender and use a saved destination before realm data arrives", function()
         M.regionalNames, M.playerName, M.realm = true, "Aster Smith", ""
         A.char.recipient = "Aster Tailor"
-        A.db.itemRecipients[2770] = "Aster Smith-OldRealm"
+        A.db.rules.ids[2770] = { to = "Aster Smith-OldRealm" }
         mark("Item-Self", 0, 1, "mail", { itemID = 2770 })
         local cloth = mark("Item-UnqualifiedCloth", 0, 2, "mail", { itemID = 2589 })
         openDraft()
@@ -91,13 +91,12 @@ return function(M, A, test, eq, mark)
         eq(SendMailNameEditBox:GetText(), ""); eq(next(M.attachments), nil)
     end)
 
-    test("Choose recovers separate Forever surnames and legacy picker rules for multiple senders", function()
+    test("Choose lists full Forever names for multiple senders and follows a surname change", function()
         M.regionalNames, M.realm = true, "CAMWOWUS1Realm9RPPvP"
         M.playerName, M.playerSurname = "Landmine", "Ill"
-        BagMarksDB = { schema = 7, knownCharacters = {
-            ["Landmine-Ill"] = true, ["Landmine-Tailor"] = true, ["Landmine-" .. M.realm] = true,
-        }, mailRoutes = { cloth = "Landmine-Tailor" }, itemRecipients = { [17056] = "Landmine-Ill" } }
-        BagMarksCharDB = { schema = 7, recipient = "Landmine-Tailor" }
+        BagMarksDB = { schema = A.schema, knownCharacters = { ["Landmine Tailor-" .. M.realm] = true },
+            mailRoutes = { cloth = "Landmine Tailor-" .. M.realm }, rules = { ids = { [17056] = { to = "Landmine Ill-" .. M.realm } } } }
+        BagMarksCharDB = { schema = A.schema, recipient = "Landmine Tailor" }
         A.Store:Initialize(); event("PLAYER_LOGIN")
         eq(A.MailRoutes:PlayerAddress(), "Landmine Ill-" .. M.realm)
         eq(A.char.recipient, "Landmine Tailor")
@@ -114,10 +113,10 @@ return function(M, A, test, eq, mark)
         eq(M.menu.choices[2].selected(), true)
         M.menu.choices[1].callback(); eq(cloth:GetText(), "Landmine Ill")
         M.playerSurname = "Miner"; M.realm = "CAMWOWUS1Realm12RPPvP"
-        BagMarksCharDB = { schema = 7, recipient = "Landmine-Ill" }
+        BagMarksCharDB = { schema = A.schema, recipient = "Landmine Ill" }
         A.Store:Initialize(); event("PLAYER_ENTERING_WORLD")
         eq(A.char.recipient, "Landmine Ill"); eq(A.db.knownCharacters["Landmine Miner-" .. M.realm], true)
-        mark("Item-LegacyRule", 0, 1, "mail", { itemID = 17056 })
+        mark("Item-RuleItem", 0, 1, "mail", { itemID = 17056 })
         settings.frame:Hide(); openDraft()
         eq(SendMailNameEditBox:GetText(), "Landmine Ill"); eq(M.attachments[1].itemID, 17056)
         M.playerSurname = nil; event("PLAYER_LOGIN")
@@ -143,7 +142,7 @@ return function(M, A, test, eq, mark)
         cloth.choose:Fire("OnClick"); eq(M.menu.choices[1].text, name)
         M.menu.choices[1].callback(); eq(A.db.mailRoutes.cloth, address)
         A.Settings:OpenItemRoutes(211780); eq(A.Settings.ruleRecipient:GetText(), name)
-        A.Settings.ruleSave:Fire("OnClick"); eq(A.db.itemRecipients[211780], address)
+        A.Settings.ruleSave:Fire("OnClick"); eq(A.Rules:IDRecipient(211780), address)
         A.Settings.frame:Hide()
 
         local linen = mark("Item-Linen", 0, 1, "mail", { itemID = 2589, class = 7, subclass = 5 })
@@ -160,10 +159,12 @@ return function(M, A, test, eq, mark)
     end)
 
     test("cloth mailed by the blacksmith stays in the tailor's bags and each sender uses its own To", function()
+        M.playerName = "Blacksmith"
         A.SetOption("rememberItemTypes", true)
         saveRecipient("Tailor-Realm")
         local linen = mark("Item-SmithCloth", 0, 1, "mail", { name = "Linen Cloth", itemID = 2589, count = 8 })
-        A.Store:SetTypeRule(linen.itemID, "mail")
+        -- A shared rule names its recipient, so every character agrees where linen goes.
+        A.Store:SetTypeRule(linen.itemID, "mail"); A.Store:SetMailRoute(linen.itemID, "Tailor")
         openDraft()
         eq(SendMailNameEditBox:GetText(), "Tailor"); eq(SendMailSubjectEditBox:GetText(), "Linen Cloth (8)")
         eq(M.attachments[1], linen)
@@ -171,7 +172,7 @@ return function(M, A, test, eq, mark)
         M.attachments[1] = nil; event("MAIL_SEND_SUCCESS"); event("MAIL_CLOSED")
         local blacksmith = BagMarksCharDB
 
-        login(nil)
+        login(nil, "Tailor")
         eq(A.char.recipient, ""); eq(A.db.rememberItemTypes, true)
         saveRecipient("Blacksmith-Realm")
         assert(M.returnToBags(linen)) -- Delivery retains the sender's exact GUID in this test.
@@ -183,38 +184,18 @@ return function(M, A, test, eq, mark)
         A.Operations.mailButton:Fire("OnClick"); M.tick(1)
         eq(M.bags[0][1], linen); eq(M.bags[0][2], moreCloth); eq(M.attachments[2], nil)
 
-        login(blacksmith)
+        login(blacksmith, "Blacksmith")
         local nextCloth = M.item("Item-NextSmithCloth", 0, 1, { name = "Linen Cloth", itemID = 2589 })
         openDraft()
-        eq(M.attachments[1], nextCloth); eq(A.char.itemRules[ore.itemID], nil)
+        eq(M.attachments[1], nextCloth); eq(A.Rules:IDMark(ore.itemID), nil)
         eq(SendMailNameEditBox:GetText(), "Tailor")
     end)
 
-    test("an old shared recipient stays available until the chosen character imports it", function()
-        BagMarksDB = { schema = 2, recipient = "  Tailor-Realm|\n " }
-        login(nil)
-        eq(BagMarksDB.recipient, nil); eq(A.db.previousRecipient, "Tailor-Realm")
-        openDraft(); eq(SendMailNameEditBox:GetText(), "")
-        local firstCharacter = BagMarksCharDB
-
-        login(nil, "Landmine Miner", "OtherRealm"); A.Settings.frame:Show(); A.Settings:SelectTab("Mail")
-        local button = A.Settings.usePreviousRecipient
-        eq(button:IsVisible(), true); button:Fire("OnEnter")
-        eq(GameTooltip.lines[#GameTooltip.lines], "Use Tailor as the default recipient for this character only."); button:Fire("OnLeave")
-        button:Fire("OnClick")
-        eq(button:IsShown(), false); eq(A.Settings.recipient:GetText(), "Tailor")
-        eq(A.db.previousRecipient, nil); eq(BagMarksDB.recipient, nil)
-        login(BagMarksCharDB); openDraft(); eq(SendMailNameEditBox:GetText(), "Tailor")
-        login(firstCharacter); openDraft(); eq(SendMailNameEditBox:GetText(), "")
-    end)
 
     test("clearing or resetting one sender's address preserves the other sender's address", function()
-        BagMarksDB = { schema = 3, recipient = "Older-Realm" }
-        login({ schema = 3, recipient = " Smith-Realm| " })
+        BagMarksDB = { schema = A.schema }
+        login({ schema = A.schema, recipient = " Smith-Realm| " })
         eq(A.char.recipient, "Smith-Realm")
-        A.Settings.frame:Show(); A.Settings:SelectTab("Mail"); eq(A.Settings.usePreviousRecipient:IsShown(), false)
-        A.Settings.usePreviousRecipient:Fire("OnClick")
-        eq(A.char.recipient, "Smith-Realm"); eq(A.db.previousRecipient, "Older-Realm")
         local tailor = BagMarksCharDB
 
         login(nil); saveRecipient("Tailor-Realm"); saveRecipient("")
@@ -224,13 +205,12 @@ return function(M, A, test, eq, mark)
         login(tailor); openDraft(); eq(SendMailNameEditBox:GetText(), "Smith")
     end)
 
-    test("a future save blocks recipient edits, import and reset", function()
-        local account = { schema = A.schema + 1, previousRecipient = "Previous-Realm" }
+    test("a future save blocks recipient edits and reset", function()
+        local account = { schema = A.schema + 1, mailRoutes = { cloth = "Previous-Realm" } }
         local character = { recipient = "Saved-Realm" }
         BagMarksDB = account; login(character)
-        saveRecipient("Other-Realm"); A.SetOption("recipient", "Other-Realm")
-        A.Settings.usePreviousRecipient:Fire("OnClick"); A.Store:ResetSettings()
+        saveRecipient("Other-Realm"); A.SetOption("recipient", "Other-Realm"); A.Store:ResetSettings()
         eq(BagMarksDB, account); eq(BagMarksCharDB, character)
-        eq(account.previousRecipient, "Previous-Realm"); eq(character.recipient, "Saved-Realm")
+        eq(account.mailRoutes.cloth, "Previous-Realm"); eq(character.recipient, "Saved-Realm")
     end)
 end

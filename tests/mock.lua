@@ -403,6 +403,8 @@ function UnitFullName(unit)
 end
 UnitNameUnmodified = UnitFullName
 function RegionalUniqueNamesEnabled() return M.regionalNames == true end
+-- Opt-in: tests of character rules give each character its own GUID.
+function UnitGUID(unit) if unit == "player" then return M.playerGUID end end
 NameUtil = { GetUnmodifiedUnitFullName = function(unit)
     local first, surname = UnitNameUnmodified(unit)
     return surname and (first .. " " .. surname) or first
@@ -495,7 +497,7 @@ function ClickSendMailItemButton(index, clear)
     if M.rejectMail then return end
     assert(not M.attachments[index], "occupied attachment")
     local mark = M.A.Store:Get(M.cursor.item.guid)
-    assert(mark == "mail" or mark == "disenchant", "non-mail attachment")
+    assert(M.A.IsMailMark(mark), "non-mail attachment")
     M.attachments[index] = M.cursor.item
     if M.attachInPlace then
         -- The client can keep an attached stack in its bag slot, locked.
@@ -504,6 +506,8 @@ function ClickSendMailItemButton(index, clear)
     end
     M.cursor = nil
 end
+function TakeInboxItem(index, attachment) M.takenMail = { index, attachment } end
+function AutoLootMailItem(index) M.takenMail = { index } end
 function CloseMail()
     M.closeMailCalls = M.closeMailCalls + 1
     if M.failCloseMail then error("mail close refused") end
@@ -646,7 +650,7 @@ end
 function M.item(guid, bag, slot, options)
     local i = options or {}
     i.guid, i.itemID, i.count = guid, i.itemID or 100, i.count or 1
-    i.link = "|Hitem:" .. i.itemID .. "|h[Test item]|h"
+    i.link = "|Hitem:" .. i.itemID .. "|h[" .. (i.name or "Test item") .. "]|h"
     M.bags[bag] = M.bags[bag] or {}
     M.bags[bag][slot] = i
     M.info[i.link] = i
@@ -701,7 +705,7 @@ end
 
 function M.reset(A)
     M.loadingBags = {}
-    M.playerName, M.playerSurname, M.regionalNames, M.realm = nil, nil, nil, nil
+    M.playerName, M.playerSurname, M.regionalNames, M.realm, M.playerGUID = nil, nil, nil, nil, nil
     M.requestedItems = {}
     M.A, M.bags, M.info, M.attachments, M.messages, M.sold, M.timers = A, {}, {}, {}, {}, {}, {}
     M.equipped, M.excludedBags = {}, {}

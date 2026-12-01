@@ -5,8 +5,12 @@ local Mail = {}
 A.Mail = Mail
 
 function Mail:Available()
-    return A.IsEnabled() and (A.IsFeatureEnabled("mail")
-        or (A.IsFeatureEnabled("disenchant") and A.db.mailRoutes.disenchanter ~= nil))
+    if not A.IsEnabled() then return false end
+    if A.IsFeatureEnabled("mail") then return true end
+    for state, route in pairs(A.MailRoutes.specialists) do
+        if A.IsFeatureEnabled(state) and A.db.mailRoutes[route] ~= nil then return true end
+    end
+    return false
 end
 
 local function fieldText(edit)
@@ -28,10 +32,12 @@ local function readAttachment(slot)
     local occupied = HasSendMailItem(slot)
     if not A.Safe(occupied) then return unreadable end
     if occupied then
-        local _, id, _, count = GetSendMailItem(slot)
+        local name, id, _, count = GetSendMailItem(slot)
         local guid = C_TooltipInfo and A.Protection:TooltipGUID(C_TooltipInfo.GetSendMailItem, slot)
         -- An occupied slot can briefly have no readable item details.
-        return A.Safe(id) and type(id) == "number" and id or true, guid, A.Safe(count) and type(count) == "number" and count or nil
+        return A.Safe(id) and type(id) == "number" and id or true, guid,
+            A.Safe(count) and type(count) == "number" and count > 0 and count or nil,
+            A.Safe(name) and type(name) == "string" and name ~= "" and name or nil
     end
 end
 
@@ -51,18 +57,46 @@ local function captureSubmission()
         sent.generatedSubject = sent.subject
     end
     for slot = 1, ATTACHMENTS_MAX_SEND do
-        local id, guid, count = readAttachment(slot)
+        local id, guid, count, name = readAttachment(slot)
         if id then
             local marked = Mail.attached and Mail.attached[slot]
             local job = A.Operations.job
             if job and job.kind == "mail" and job.attachment == slot then marked = job.pending or marked end
             local bagGUID = marked and marked.itemID == id and marked.count == count and marked.guid
-            local item = { id = id, count = count, guid = guid or bagGUID }
+            local item = { id = id, count = count, name = name, guid = guid or bagGUID }
             sent.slots[slot] = item
             if item.guid then sent.byGUID[item.guid] = item end
         end
     end
     return sent
+end
+
+local function reportSentItems(sent)
+    if not next(sent.slots) then return end
+    local byItem, ordered = {}, {}
+    for slot = 1, ATTACHMENTS_MAX_SEND do
+        local item = sent.slots[slot]
+        if item and item.id ~= unreadable then
+            local id = type(item.id) == "number" and item.id
+            local name = item.name or (id and "Item " .. id) or "Unidentified item"
+            -- Gear with the same base ID can have different named variants.
+            local key = id and (id .. "/" .. name) or item.name or item
+            local total = byItem[key]
+            if not total then
+                total = { name = name, count = 0 }
+                byItem[key] = total
+                ordered[#ordered + 1] = total
+            end
+            total.count = total.count and item.count and total.count + item.count
+        end
+    end
+    if #ordered == 0 then return end
+    local parts = {}
+    for i, total in ipairs(ordered) do
+        parts[i] = total.name .. (total.count and " x" .. total.count or " (quantity unavailable)")
+    end
+    local destination = sent.to and sent.to ~= "" and " to " .. sent.to or ""
+    A.Print("Mailed " .. table.concat(parts, ", ") .. destination .. ".")
 end
 
 local function unchangedField(edit, sent, generated)
@@ -142,10 +176,12 @@ end
 
 local function hasDestinations()
     local routes = A.db.mailRoutes
-    if A.IsFeatureEnabled("disenchant") and routes.disenchanter then return true end
+    for state, route in pairs(A.MailRoutes.specialists) do
+        if A.IsFeatureEnabled(state) and routes[route] then return true end
+    end
     if A.IsFeatureEnabled("mail") then
-        if A.char.recipient ~= "" or next(A.db.itemRecipients) then return true end
-        for key in pairs(routes) do if key ~= "disenchanter" then return true end end
+        if A.char.recipient ~= "" or A.Rules:HasRecipients() then return true end
+        for key in pairs(routes) do if key ~= "disenchanter" and key ~= "auctioneer" then return true end end
     end
     return false
 end
@@ -294,7 +330,7 @@ end
 
 function Mail:Close()
     self:ResetDraft()
-    self.sentGUIDs = nil
+    self.sentGUIDs, self.received = nil, nil
 end
 
 local function batchIncludes(state)
@@ -332,11 +368,16 @@ function Mail:Sent()
     self:ResetDraft()
     if not sent and A.API:ComposeOpen() then sent = { slots = {}, byGUID = {} } end
     if sent then
+        reportSentItems(sent)
         if sent.edited then continue = false end
         self.subjectEdited = sent.editedSubject ~= nil
         self.sentGUIDs = self.sentGUIDs or {}
         for _, item in pairs(sent.slots) do
-            if item.guid then self.sentGUIDs[item.guid] = true end
+            if item.guid then
+                self.sentGUIDs[item.guid] = true
+                -- The server accepted the letter, so this stack has left for good.
+                A.Store:Forget(item.guid)
+            end
         end
         sent.successTime = GetTime()
         self.settling = sent
@@ -386,6 +427,11 @@ function Mail:InstallHooks()
         end)
     end
     if type(SendMailFrame.FocusGamepad) == "function" then hooksecurefunc(SendMailFrame, "FocusGamepad", guardControllerSend) end
+    -- Blizzard's inbox and mail addons take attachments through these calls.
+    -- Stacks arriving after one this visit are mail this character received.
+    for _, take in ipairs({ "TakeInboxItem", "AutoLootMailItem" }) do
+        if type(_G[take]) == "function" then hooksecurefunc(_G, take, function() self.received = true end) end
+    end
     SendMailFrame:HookScript("OnShow", composeShown)
     SendMailFrame:HookScript("OnHide", function()
         self.pending = nil

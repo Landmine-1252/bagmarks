@@ -1,6 +1,7 @@
--- Each character owns its GUID marks, learned item types and default recipient.
--- observed records the last inventory snapshot; review blocks automation for
--- a stack whose contents may have changed until the player reapplies a mark.
+-- Each character owns its GUID marks and default recipient. Item rules are
+-- shared by the account (see Rules.lua). observed records the last inventory
+-- snapshot; review blocks automation for a stack whose contents may have
+-- changed until the player reapplies a mark.
 local _, A = ...
 local Store = {}
 A.Store = Store
@@ -14,13 +15,53 @@ local function recipientName(value)
     return value:gsub("[%c|]", ""):sub(1, 100):match("^%s*(.-)%s*$")
 end
 
+-- Baselines are keyed by a resumed mark, "materials", or a rule key.
+local function validBaseline(source)
+    if source == "materials" or A.states[source] then return true end
+    return type(source) == "string" and (source:find("^[ac]:id:%d+$") or source:find("^[ac]:name:.")) ~= nil
+end
+
+-- Saved rules: ids[itemID] and names[lowercase text], each with an optional
+-- mark and mail address. Malformed entries are dropped.
+local function readRules(saved)
+    local rules = { ids = {}, names = {} }
+    local function entry(rule)
+        if type(rule) ~= "table" then return end
+        local to = recipientName(rule.to)
+        local result = { mark = A.states[rule.mark] and rule.mark or nil, to = to ~= "" and to or nil }
+        if result.mark or result.to then return result end
+    end
+    for id, rule in pairs(tableOrEmpty(saved.ids)) do
+        if validItemID(id) then rules.ids[id] = entry(rule) end
+    end
+    for _, rule in pairs(tableOrEmpty(saved.names)) do
+        local text, key = A.Rules:Normalize(type(rule) == "table" and rule.text)
+        local result = text and not rules.names[key] and entry(rule)
+        if result then
+            result.text = text
+            rules.names[key] = result
+        end
+    end
+    return rules
+end
+
+-- Saves from earlier schemas are not imported: an upgrade starts fresh.
+-- A save from a newer version is left untouched and BagMarks stays inactive.
+local function current(saved)
+    return type(saved) == "table" and finite(saved.schema) and saved.schema == A.schema and saved or nil
+end
+
 function Store:Initialize()
-    self.pendingMaterialIDs, self.incompleteInventory, self.inventoryDirty = nil, nil, nil
-    self.lockedGUIDs = {}
-    local account, character = tableOrEmpty(BagMarksDB), tableOrEmpty(BagMarksCharDB)
-    -- Never downgrade unknown future data. Leave the SavedVariables intact for the newer addon.
-    A.readOnly = (finite(account.schema) and account.schema > A.schema)
-        or (finite(character.schema) and character.schema > A.schema)
+    self.pendingRuleIDs, self.incompleteInventory, self.inventoryDirty = nil, nil, nil
+    self.lockedGUIDs, self.loopAlerts = {}, {}
+    local function newer(saved) return type(saved) == "table" and finite(saved.schema) and saved.schema > A.schema end
+    A.readOnly = newer(BagMarksDB) or newer(BagMarksCharDB)
+    -- An earlier version's save is cleared, and the player is told once.
+    self.freshStart = not A.readOnly and ((type(BagMarksDB) == "table" and not current(BagMarksDB))
+        or (type(BagMarksCharDB) == "table" and not current(BagMarksCharDB)))
+    -- A character without a current save has no record of its inventory.
+    local firstLogin = not current(BagMarksCharDB)
+    local account, character = current(BagMarksDB) or {}, current(BagMarksCharDB) or {}
     local db = { schema = A.schema }
     for key, default in pairs(A.defaults) do
         local value = account[key]
@@ -32,50 +73,39 @@ function Store:Initialize()
     for _, state in ipairs(A.markOrder) do db.features[state] = features[state] ~= false end
     if not A.Themes[db.theme] then db.theme = A.defaults.theme end
     if not A.iconSizeLabels[db.iconSize] then db.iconSize = A.defaults.iconSize end
-    -- Schema 1 already has the single modifier; new input/mail preferences get safe defaults.
+    if not A.iconPositionLabels[db.iconPosition] then db.iconPosition = A.defaults.iconPosition end
     if not A.Interaction.modifierLabels[db.modifier] then db.modifier = A.defaults.modifier end
     if not A.Interaction.buttonLabels[db.mouseButton] then db.mouseButton = A.defaults.mouseButton end
     if not A.Interaction.actionLabels[db.markingAction] then db.markingAction = A.defaults.markingAction end
     db.angle = finite(db.angle) and db.angle % 360 or A.defaults.angle
-    -- The old shared address has no recorded sender. Keep it available for explicit import.
-    db.mailRoutes, db.itemRecipients, db.knownCharacters = {}, {}, {}
-    local legacy = tableOrEmpty(account.legacyRosterNames)
-    local repaired = {}
-    for old, name in pairs(legacy) do
-        if type(old) == "string" and recipientName(name) ~= "" and A.MailRoutes:LegacyRosterName(old) == name then
-            repaired[old] = name
-        end
-    end
+    db.mailRoutes, db.knownCharacters, db.characterRules = {}, {}, {}
     for address, seen in pairs(tableOrEmpty(account.knownCharacters)) do
-        if seen == true and type(address) == "string" and recipientName(address) == address then
-            local fullName
-            if not finite(account.schema) or account.schema < 8 then fullName = A.MailRoutes:LegacyRosterName(address) end
-            if fullName then repaired[address] = fullName end
-            if address:find(" ", 1, true) or address:find("-", 1, true) then db.knownCharacters[fullName or address] = true end
+        if seen == true and type(address) == "string" and recipientName(address) == address
+            and (address:find(" ", 1, true) or address:find("-", 1, true)) then
+            db.knownCharacters[address] = true
         end
     end
-    -- Other senders' per-character saves are opened on their next login.
-    if next(repaired) then db.legacyRosterNames = repaired end
-    local function addressOf(value)
-        local name = recipientName(value)
-        return repaired[name] or name
-    end
-    local previousRecipient = addressOf(account.previousRecipient or account.recipient)
-    if previousRecipient ~= "" then db.previousRecipient = previousRecipient end
     local routes = tableOrEmpty(account.mailRoutes)
     for key in pairs(A.MailRoutes.labels) do
-        local name = addressOf(routes[key])
+        local name = recipientName(routes[key])
         if name ~= "" then db.mailRoutes[key] = name end
     end
-    for id, address in pairs(tableOrEmpty(account.itemRecipients)) do
-        local name = addressOf(address)
-        if validItemID(id) and name ~= "" then db.itemRecipients[id] = name end
+    db.rules = readRules(tableOrEmpty(account.rules))
+    -- Character rules live in the account save, keyed by player GUID, so every
+    -- character can check where another one would forward its mail.
+    for guid, saved in pairs(tableOrEmpty(account.characterRules)) do
+        if type(guid) == "string" and guid:find("^Player%-") and type(saved) == "table" then
+            local rules = readRules(saved)
+            local owner = recipientName(saved.owner)
+            rules.owner = owner ~= "" and owner or nil
+            if next(rules.ids) or next(rules.names) then db.characterRules[guid] = rules end
+        end
     end
-    local char = { schema = A.schema, recipient = addressOf(character.recipient), autoMarkMaterials = character.autoMarkMaterials == true,
-        marks = {}, observed = {}, review = {}, itemRules = {}, ruleBaselines = {} }
+    local char = { schema = A.schema, recipient = recipientName(character.recipient), autoMarkMaterials = character.autoMarkMaterials == true,
+        marks = {}, observed = {}, review = {}, ruleBaselines = {} }
     for source, bags in pairs(tableOrEmpty(character.ruleBaselines)) do
-        if source == "materials" or source == "junk" or A.IsMailMark(source) or validItemID(source) then
-            if bags == true and not validItemID(source) then char.ruleBaselines[source] = true
+        if validBaseline(source) then
+            if bags == true and not source:find(":", 1, true) then char.ruleBaselines[source] = true
             elseif type(bags) == "table" then
                 local pending = {}
                 for bag, value in pairs(bags) do
@@ -85,12 +115,7 @@ function Store:Initialize()
             end
         end
     end
-    for id, state in pairs(tableOrEmpty(character.itemRules)) do
-        if validItemID(id) and (A.IsMailMark(state) or state == "junk") then char.itemRules[id] = state end
-    end
     for guid, record in pairs(tableOrEmpty(character.marks)) do
-        -- Schema 0 stored GUID -> state. This migration never introduces an item-ID fallback.
-        if type(record) == "string" then record = { state = record } end
         if validGUID(guid) and type(record) == "table" and A.states[record.state] then
             char.marks[guid] = { state = record.state, itemID = finite(record.itemID) and record.itemID or nil }
             if record.state == "locked" then self.lockedGUIDs[guid] = true end
@@ -100,14 +125,20 @@ function Store:Initialize()
         if validGUID(guid) and type(item) == "table" and finite(item.itemID)
             and finite(item.count) and item.count > 0 and finite(item.bag) then
             char.observed[guid] = { itemID = item.itemID, count = item.count, bag = item.bag,
-                pendingMaterial = item.pendingMaterial == true or nil }
+                pendingRule = item.pendingRule == true or nil }
         end
     end
     for guid, value in pairs(tableOrEmpty(character.review)) do
         if validGUID(guid) and value == true then char.review[guid] = true end
     end
     A.db, A.char = db, char
-    if not A.readOnly then BagMarksDB, BagMarksCharDB = db, char end
+    if A.readOnly then return end
+    BagMarksDB, BagMarksCharDB = db, char
+    -- Existing stacks are not new pickups, so rules wait for them to be
+    -- recorded, as they do when a rule is created or resumed.
+    if firstLogin then
+        for _, state in ipairs(A.markOrder) do char.ruleBaselines[state] = true end
+    end
 end
 
 function Store:SetRecipient(value)
@@ -116,16 +147,91 @@ function Store:SetRecipient(value)
     A.Settings:RulesChanged()
 end
 
+-- The saved rule for a match ({ id = n } or { text = s }) in a scope
+-- ("account" by default, or "character"), created on request.
+local function ruleFor(match, scope, create)
+    local rules = A.Rules:Table(scope, create)
+    if not rules then return end
+    if match.id ~= nil then
+        if not validItemID(match.id) then return end
+        local rule = rules.ids[match.id]
+        if not rule and create then rule = {}; rules.ids[match.id] = rule end
+        return rule
+    end
+    local text, key = A.Rules:Normalize(match.text)
+    if not key then return end
+    local rule = rules.names[key]
+    if not rule and create then rule = { text = text }; rules.names[key] = rule end
+    return rule
+end
+
+local loading = "Your character information is still loading. Try again in a moment."
+
+-- A character without rules keeps no entry in the account save.
+local function tidy(scope)
+    local rules = scope == "character" and A.Rules:Table(scope)
+    if rules and not next(rules.ids) and not next(rules.names) then
+        A.db.characterRules[A.Rules:PlayerGUID()] = nil
+    end
+end
+
+-- Remove a rule with no actions left.
+local function dropEmptyRule(match, scope)
+    local rules = A.Rules:Table(scope)
+    local rule = ruleFor(match, scope)
+    if not rule or rule.mark or rule.to then return end
+    if match.id ~= nil then rules.ids[match.id] = nil
+    else rules.names[select(2, A.Rules:Normalize(match.text))] = nil end
+    tidy(scope)
+end
+
+-- Set or clear where marked Mail matching this rule goes.
+function Store:SetRuleRecipient(match, value, scope)
+    if A.readOnly or not A.Rules:KeyFor(match, scope) then return end
+    local name = recipientName(value)
+    local rule = ruleFor(match, scope)
+    if name == "" then
+        if rule then rule.to = nil; dropEmptyRule(match, scope) end
+    elseif not (rule and A.MailRoutes:MatchesToField(name, rule.to)) then
+        local address = A.MailRoutes:Qualify(name)
+        rule = address and ruleFor(match, scope, true)
+        if not rule then
+            A.Print(loading)
+            return false
+        end
+        rule.to = address
+    end
+    A.Settings:RulesChanged()
+    return true
+end
+
+-- Move a rule between the account and this character, keeping its actions.
+function Store:MoveRule(key, scope)
+    local rule, kind, value, from = A.Rules:Get(key)
+    if A.readOnly or not rule then return false end
+    if from == scope then return true end
+    local target = A.Rules:Table(scope, true)
+    if not target then return false, loading end
+    local bucket = kind == "id" and "ids" or "names"
+    if target[bucket][value] then
+        return false, (scope == "account" and "An account rule" or "A rule for this character")
+            .. " already matches " .. (kind == "id" and ("item " .. value) or ('"' .. rule.text .. '"')) .. ". Edit or remove it first."
+    end
+    target[bucket][value] = rule
+    A.Rules:Table(from)[bucket][value] = nil
+    tidy(from)
+    local moved = A.Rules:KeyFor(kind == "id" and { id = value } or { text = rule.text }, scope)
+    A.char.ruleBaselines[moved], A.char.ruleBaselines[key] = A.char.ruleBaselines[key], nil
+    A.Settings:RulesChanged()
+    return true, moved
+end
+
 function Store:SetMailRoute(key, value)
     if A.readOnly then return end
+    if type(key) == "number" then return self:SetRuleRecipient({ id = key }, value) end
     local wasAvailable = A.Mail:Available()
     local routes = A.db.mailRoutes
-    if type(key) == "number" then
-        if not validItemID(key) then return end
-        routes = A.db.itemRecipients
-    elseif not A.MailRoutes.labels[key] then
-        return
-    end
+    if not A.MailRoutes.labels[key] then return end
     local name = recipientName(value)
     if name == "" then
         routes[key] = nil
@@ -137,7 +243,7 @@ function Store:SetMailRoute(key, value)
         end
         routes[key] = address
     end
-    if key == "disenchanter" and wasAvailable ~= A.Mail:Available() then
+    if (key == "disenchanter" or key == "auctioneer") and wasAvailable ~= A.Mail:Available() then
         if A.Mail:Available() then A.Mail:InstallHooks(); A.Operations:CreateButtons()
         else A.Mail:Pause() end
     end
@@ -152,7 +258,7 @@ end
 
 function Store:HasAutomaticMarks()
     return (A.char.autoMarkMaterials and A.IsFeatureEnabled("mail"))
-        or (A.db.rememberItemTypes and next(A.char.itemRules) ~= nil)
+        or (A.db.rememberItemTypes and A.Rules:HasMarks())
 end
 
 function Store:BaselineRules(option)
@@ -160,16 +266,24 @@ function Store:BaselineRules(option)
     -- pickups awaiting a bag update or an item-data response.
     local baselines = A.char.ruleBaselines
     if A.db.rememberItemTypes then
-        for _, state in pairs(A.char.itemRules) do
-            if A.IsFeatureEnabled(state) and (not option or option == state or option == "rememberItemTypes") then
+        A.Rules:Each(function(_, rule)
+            local state = rule.mark
+            if state and A.IsFeatureEnabled(state) and (not option or option == state or option == "rememberItemTypes") then
                 baselines[state] = true
             end
-        end
+        end)
     end
     if A.char.autoMarkMaterials and A.IsFeatureEnabled("mail") and (not option or option == "materials" or option == "mail") then
         baselines.materials = true
     end
-    self:RefreshInventory()
+    if next(baselines) and A.IsEnabled() and A.InCombat() then
+        -- Record readable stacks at opt-in. Later combat loot is a new
+        -- acquisition when normal inventory updates resume.
+        self.inventoryDirty = true
+        self:Reconcile(A.API:Scan(false, true))
+    else
+        self:RefreshInventory()
+    end
 end
 
 function Store:SetAutoMarkMaterials(enabled)
@@ -180,9 +294,9 @@ function Store:SetAutoMarkMaterials(enabled)
 end
 
 function Store:NeedsItemData(id)
-    if not self.pendingMaterialIDs then return false end
-    if id == nil then return next(self.pendingMaterialIDs) ~= nil end
-    return self.pendingMaterialIDs[id] == true
+    if not self.pendingRuleIDs then return false end
+    if id == nil then return next(self.pendingRuleIDs) ~= nil end
+    return self.pendingRuleIDs[id] == true
 end
 
 local function baselineBags(scope, previous)
@@ -200,12 +314,16 @@ local function baselineBags(scope, previous)
     return bags
 end
 
--- Remembered marks apply to future acquisitions. Snapshot the matching stacks
+-- Rule marks apply to future acquisitions. Snapshot the matching stacks
 -- before changing the rule, including when the editor is used during combat.
-function Store:SetTypeRule(itemID, state)
-    if A.readOnly or not validItemID(itemID) or (state and (not A.IsFeatureEnabled(state) or state == "locked")) then return end
-    if A.char.itemRules[itemID] == state then return end
-    A.char.ruleBaselines[itemID] = nil
+-- "Mark now" (ApplyRule) is the separate, explicit way to mark existing stacks.
+function Store:SetRuleMark(match, state, ruleScope)
+    local key = A.Rules:KeyFor(match, ruleScope)
+    if A.readOnly or not key or (state and not A.IsFeatureEnabled(state)) then return end
+    local rule = ruleFor(match, ruleScope)
+    if (rule and rule.mark) == state then return true end
+    if state and not A.Rules:Table(ruleScope, true) then A.Print(loading); return false end
+    A.char.ruleBaselines[key] = nil
     if state and A.db.rememberItemTypes then
         local items, scope = self:RefreshInventory()
         if not items then
@@ -213,17 +331,23 @@ function Store:SetTypeRule(itemID, state)
             items, scope = A.API:Scan(false, true)
         end
         for guid, copy in pairs(items) do
-            if copy.itemID == itemID then
-                A.char.observed[guid] = { itemID = itemID, count = copy.count, bag = copy.bag }
+            if A.Rules:Matches(key, copy.itemID, copy.link) then
+                A.char.observed[guid] = { itemID = copy.itemID, count = copy.count, bag = copy.bag }
             end
         end
         local pending = baselineBags(scope, A.char.observed)
         for bag in pairs(pending) do if scope[bag] then pending[bag] = nil end end
         -- This rule alone waits for existing contents in an unreadable bag.
-        if next(pending) then A.char.ruleBaselines[itemID] = pending end
+        if next(pending) then A.char.ruleBaselines[key] = pending end
     end
-    A.char.itemRules[itemID] = state
+    ruleFor(match, ruleScope, true).mark = state
+    dropEmptyRule(match, ruleScope)
     if A.Settings then A.Settings:RulesChanged() end
+    return true
+end
+
+function Store:SetTypeRule(itemID, state)
+    return self:SetRuleMark({ id = itemID }, state)
 end
 
 local function markStack(item, state)
@@ -241,6 +365,47 @@ function Store:Set(item, state)
     self:RefreshInventory()
     A.Refresh()
     return true
+end
+
+-- Unmarked carried stacks whose mark this rule decides, in bag order. A
+-- stack the player marked, or one a more specific rule decides, is excluded.
+function Store:RuleCandidates(key)
+    local list = {}
+    local rule = A.Rules:Get(key)
+    if not rule or not rule.mark or not A.IsEnabled() or not A.db.rememberItemTypes
+        or not A.IsFeatureEnabled(rule.mark) then return list end
+    for guid, item in pairs((A.API:Scan(false, true))) do
+        if not A.char.marks[guid] then
+            local _, decided = A.Rules:Find(item.itemID, item.link, "mark")
+            if decided == key and (rule.mark ~= "mail" or (A.MailRoutes:KeepsHere(item.itemID, item.link) == false
+                and not A.MailRoutes:LoopPath(item.itemID, item.link))) then
+                list[#list + 1] = item
+            end
+        end
+    end
+    table.sort(list, function(a, b) return a.bag == b.bag and a.slot < b.slot or a.bag < b.bag end)
+    return list
+end
+
+-- Mark the stacks a rule matches right now, at the player's request.
+function Store:ApplyRule(key)
+    local rule = A.Rules:Get(key)
+    local stacks = self:RuleCandidates(key)
+    for _, item in ipairs(stacks) do markStack(item, rule.mark) end
+    if #stacks > 0 then
+        self:RefreshInventory()
+        A.Refresh()
+    end
+    return #stacks
+end
+
+-- A stack BagMarks confirmed it sold or mailed has left this character.
+-- Dropping its outgoing mark keeps the save from growing without limit, and
+-- a returned or bought-back copy starts unmarked. Locked marks stay.
+function Store:Forget(guid)
+    local saved = guid and A.char.marks[guid]
+    if A.readOnly or not saved or saved.state == "locked" then return end
+    A.char.marks[guid], A.char.review[guid] = nil, nil
 end
 
 local function selectionBlock(item, state)
@@ -284,19 +449,52 @@ function Store:SetStacks(selected, state)
     return true
 end
 
-local function acquisitionRule(itemID, state, materialDecisions)
-    local exact = A.char.itemRules[itemID]
-    if exact then
-        if A.db.rememberItemTypes and A.IsFeatureEnabled(exact) then return exact end
-        return -- A saved exact choice takes priority even while its feature is paused.
+-- The mark a newly acquired stack receives, and whether the decision waits
+-- for item data or the sender's name. The most specific rule decides; a
+-- paused feature or a Mail rule addressed to this character marks nothing.
+-- An automatic Mail mark must not start a letter that would come back.
+-- Explain once per item each session why the stack stayed unmarked.
+local function loops(item)
+    local path = A.MailRoutes:LoopPath(item.itemID, item.link)
+    if not path then return false end
+    if not Store.loopAlerts[item.itemID] then
+        Store.loopAlerts[item.itemID] = true
+        local names = {}
+        for i, address in ipairs(path) do names[i] = A.MailRoutes:DisplayName(address) end
+        A.Print((item.link or ("Item " .. item.itemID)) .. " would be mailed in a loop: " .. table.concat(names, " > ")
+            .. ". It was left unmarked. Change one of its mail rules in /bm > Item rules.")
+    end
+    return true
+end
+
+local function acquisitionRule(item, state, materialDecisions)
+    if A.db.rememberItemTypes then
+        local rule, _, pending = A.Rules:Find(item.itemID, item.link, "mark")
+        if pending then return nil, true end
+        if rule then
+            if not A.IsFeatureEnabled(rule.mark) then return end -- A saved choice outranks materials even while paused.
+            if rule.mark == "mail" then
+                -- Without its own recipient, a shared rule follows each
+                -- character's mail settings. Leave mail this character
+                -- receives alone, so a letter cannot bounce between alts.
+                if A.mailOpen and A.Mail.received and not A.Rules:RecipientFor(item.itemID, item.link) then return end
+                local here = A.MailRoutes:KeepsHere(item.itemID, item.link)
+                if here == nil then return nil, true end
+                if here or loops(item) then return end
+            end
+            return rule.mark
+        end
+    elseif A.Rules:IDMark(item.itemID) then
+        return -- A paused exact choice still outranks material marking.
     end
     if not materialDecisions or (state and state ~= "mail") then return end
-    local match = materialDecisions[itemID]
+    local match = materialDecisions[item.itemID]
     if match == nil then
-        match = A.MailRoutes:ShouldMarkMaterial(itemID)
+        match = A.MailRoutes:ShouldMarkMaterial(item.itemID, item.link)
         if match == nil then match = "pending" end
-        materialDecisions[itemID] = match
+        materialDecisions[item.itemID] = match
     end
+    if match == true and loops(item) then return end
     return match == true and "mail" or nil, match == "pending"
 end
 
@@ -315,6 +513,14 @@ function Store:Reconcile(items, scope)
         if bags == true then
             baselines[source] = baselineBags(scope, previous)
         end
+    end
+    -- A rule created or resumed while a bag was unreadable must not mark the
+    -- copies that bag already held once it loads.
+    local function waitsForBaseline(item)
+        if not next(baselines) then return false end
+        local rule, key = A.Rules:Find(item.itemID, item.link, "mark")
+        local resumed, created = baselines[rule and rule.mark or "materials"], key and baselines[key]
+        return (resumed and resumed[item.bag]) or (created and created[item.bag]) or false
     end
     for guid, old in pairs(previous) do
         -- Paused marks still describe the source of a possible split/merge.
@@ -339,26 +545,25 @@ function Store:Reconcile(items, scope)
     for guid, item in pairs(items) do
         local old = previous[guid]
         local growing = old and item.count > old.count
-        local baseline = baselines[A.char.itemRules[item.itemID] or "materials"]
-        local itemBaseline = baselines[item.itemID]
-        local canLearn = carried[item.bag] and not (baseline and baseline[item.bag])
-            and not (itemBaseline and itemBaseline[item.bag])
+        local canLearn = carried[item.bag] and not waitsForBaseline(item)
         local observed = { itemID = item.itemID, count = item.count, bag = item.bag }
         nextObserved[guid] = observed
-        if not old or growing or (canLearn and (not carried[old.bag] or old.pendingMaterial)) then
+        if not old or growing or (canLearn and (not carried[old.bag] or old.pendingRule)) then
             local saved = A.char.marks[guid]
             local state, source = saved and saved.state, diminished[item.itemID]
             local rule, pending
             if canLearn and not A.char.review[guid] then
-                rule, pending = acquisitionRule(item.itemID, state, materialDecisions)
+                rule, pending = acquisitionRule(item, state, materialDecisions)
             end
             if pending and not state and not source then
-                observed.pendingMaterial = true
+                observed.pendingRule = true
                 pendingIDs[item.itemID] = true
             end
             if rule and (not state or state == rule) and (not source or source == rule) then
                 if not state and not A.char.review[guid] then
                     A.char.marks[guid] = { state = rule, itemID = item.itemID }
+                    -- Protection reads this index, so a rule's Locked mark guards at once.
+                    if rule == "locked" then self.lockedGUIDs[guid] = true end
                 end
             elseif source or (growing and state) then
                 A.char.review[guid] = true
@@ -366,8 +571,8 @@ function Store:Reconcile(items, scope)
         end
     end
     A.char.observed = nextObserved
-    local previousPending = self.pendingMaterialIDs or {}
-    self.pendingMaterialIDs = pendingIDs
+    local previousPending = self.pendingRuleIDs or {}
+    self.pendingRuleIDs = pendingIDs
     if C_Item and C_Item.RequestLoadItemDataByID then
         for id in pairs(pendingIDs) do
             if not previousPending[id] then C_Item.RequestLoadItemDataByID(id) end
@@ -407,7 +612,13 @@ function Store:ResetSettings()
         A.db.features[state] = true
     end
     A.char.recipient, A.char.autoMarkMaterials = "", false
-    A.db.mailRoutes, A.db.itemRecipients = {}, {}
+    A.db.mailRoutes = {}
+    -- Rule recipients are cleared. Rule marks stay, paused with the rest.
+    A.Rules:Each(function(_, rule, kind, value, scope)
+        rule.to = nil
+        if not rule.mark then A.Rules:Table(scope)[kind == "id" and "ids" or "names"][value] = nil end
+    end)
+    tidy("character")
     A.Settings:RulesChanged()
     A.mode = false
     A.Operations:Cancel()

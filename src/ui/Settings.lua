@@ -25,11 +25,11 @@ local function rulesDetail()
         if A.IsFeatureEnabled("mail") then detail = detail .. "\nRecipients still apply to items you mark for mail." end
         return detail
     end
-    return "Choose how this character marks new copies of an item."
+    return "Match an item ID or part of a name. Click a rule's icon to use it on all characters or just this one."
 end
 
 local function mailDetail()
-    if not A.IsFeatureEnabled("mail") then return "Choose who receives gear marked Disenchant." end
+    if not A.IsFeatureEnabled("mail") then return "Choose who receives items marked Disenchant or Auction House." end
     return "Choose who receives your marked items. Review each letter at the mailbox."
 end
 
@@ -75,6 +75,7 @@ local featureDetails = {
     junk = "Sell marked stacks at a merchant.",
     mail = "Prepare marked stacks for the right recipient.",
     disenchant = "Set gear aside or mail it to your enchanter.",
+    auction = "Keep items to sell, or mail them to your auction alt.",
 }
 
 -- The same controls work in Blizzard Settings and the bag-side window.
@@ -87,7 +88,7 @@ local function createFeatures(parent, x, y, w)
         checks[state] = checkbox(parent, state, A.states[state], x, rowY, w, A.IsFeatureEnabled, A.SetFeatureEnabled)
         UI.Label(parent, featureDetails[state], x + 131, rowY - 6, "GameFontHighlightSmall")
     end
-    UI.Label(parent, "Turning off a mark pauses it and keeps your saved choices.", x + 4, y - 179, "GameFontHighlightSmall")
+    UI.Label(parent, "Turning off a mark pauses it and keeps your saved choices.", x + 4, y - 63 - #A.markOrder * 28, "GameFontHighlightSmall")
     return checks
 end
 
@@ -95,13 +96,13 @@ function S:CreateGeneral(panel)
     local w = self.width
     self.featureChecks = createFeatures(panel, 0, 0, w)
     local automation = CreateFrame("Frame", nil, panel)
-    automation:SetPoint("TOPLEFT", 0, -205)
+    automation:SetPoint("TOPLEFT", 0, -89 - #A.markOrder * 28)
     automation:SetSize(w, 132)
     self.automation = automation
     UI.Line(automation, 0, 0, w)
     UI.Label(automation, "Automation", 4, -14, "GameFontNormal")
     local remember = self:Check(automation, "rememberItemTypes", "Apply saved item rules", 0, -40, w - 142)
-    UI.Tip(remember, "Apply saved item rules", "Each character has its own rules for new copies. Turn this off to pause those marks across characters.")
+    UI.Tip(remember, "Apply saved item rules", "Rules apply to all your characters or to one. Turn this off to pause their marks everywhere. Mail recipients in rules keep working.")
     local hint = UI.Label(automation, "Choose Remember for future copies in an item's menu to save a rule.", 26, -70, "GameFontHighlightSmall")
     hint:SetWidth(w - 34)
     UI.Button(automation, "View item rules", 120, w - 120, -40, function() self:OpenItemRoutes() end)
@@ -162,7 +163,7 @@ end
 
 local previewItems = {
     { "locked", "Locked", "INV_Sword_04" }, { "junk", "Junk", "INV_Misc_Bone_01" },
-    { "mail", "Mail", "INV_Fabric_Linen_01" }, { "disenchant", "Disenchant", "INV_Staff_13" },
+    { "mail", "Mail", "INV_Fabric_Linen_01" }, { "disenchant", "Disenchant", "INV_Staff_13" }, { "auction", "AH", "INV_Misc_Coin_01" },
 }
 
 function S:CreateAppearance(panel)
@@ -172,16 +173,27 @@ function S:CreateAppearance(panel)
     UI.Line(display, 14, -37, w - 28)
     self:Check(display, "tooltips", "Show tooltip labels", 10, -41, w - 20)
     self:Check(display, "minimap", "Show minimap button", 10, -74, w - 20)
-    local preview = UI.Panel(panel, 0, -125, w, 87)
+    local preview = UI.Panel(panel, 0, -125, w, 108)
     UI.Label(preview, "Mark size", 14, -12, "GameFontNormal")
     self.sizeButtons, self.previewMarks = {}, {}
     for i, option in ipairs(A.IconSizes) do
         local size = option[1]
-        local button = UI.Button(preview, option[2], 98, 14 + (i - 1) * 100, -43, function() A.SetOption("iconSize", size) end)
+        local button = UI.Button(preview, option[2], 98, 14 + (i - 1) * 100, -34, function() A.SetOption("iconSize", size) end)
         self.sizeButtons[size] = button
     end
+    UI.Label(preview, "Position", 14, -77, "GameFontNormal")
+    self.positionChoice = UI.MenuButton(preview, "", 198, 116, -71, function(owner)
+        MenuUtil.CreateContextMenu(owner, function(_, root)
+            for _, option in ipairs(A.IconPositions) do
+                local position = option[1]
+                root:CreateRadio(option[2], function() return A.db.iconPosition == position end,
+                    function() A.SetOption("iconPosition", position) end)
+            end
+        end)
+    end)
+    UI.Tip(self.positionChoice, "Position", "Choose the corner, or the center, where small and medium marks appear on an item.")
     for i, item in ipairs(previewItems) do
-        local frame = UI.Panel(preview, 322 + (i - 1) * 61, -10, 38, 38, "field")
+        local frame = UI.Panel(preview, 314 + (i - 1) * 50, -14, 38, 38, "field")
         local artwork = frame:CreateTexture(nil, "ARTWORK")
         artwork:SetTexture("Interface\\Icons\\" .. item[3])
         artwork:SetPoint("TOPLEFT", 1, -1)
@@ -192,16 +204,28 @@ function S:CreateAppearance(panel)
         label:SetWidth(64)
         label:SetJustifyH("CENTER")
     end
-    UI.Label(panel, "Icon theme", 4, -241, "GameFontNormal")
-    self.themeChoice = UI.MenuButton(panel, "", 190, 114, -233, function(owner)
-        MenuUtil.CreateContextMenu(owner, function(_, root)
-            for _, name in ipairs(A.themeOrder) do
-                local theme = name
-                root:CreateRadio(theme, function() return A.db.theme == theme end, function() A.SetOption("theme", theme) end)
-            end
-        end)
-    end)
-    self.iconSizeNote = UI.Label(panel, "", 4, -275, "GameFontHighlightSmall")
+    UI.Label(panel, "Icon theme", 4, -248, "GameFontNormal")
+    self.themeButtons = {}
+    local gap = 10
+    local buttonWidth = (w - 2 * gap) / 3
+    for i, theme in ipairs(A.themeOrder) do
+        local column, row = (i - 1) % 3, math.floor((i - 1) / 3)
+        local button = UI.Button(panel, theme, buttonWidth, column * (buttonWidth + gap), -270 - row * 38,
+            function() A.SetOption("theme", theme) end)
+        button:SetHeight(34)
+        local label = button:GetFontString()
+        label:ClearAllPoints()
+        label:SetPoint("LEFT", 10, 0)
+        button.indicator = UI.Line(button, 3, -7, 3, 20, "accent")
+        for j, item in ipairs(previewItems) do
+            local icon = button:CreateTexture(nil, "OVERLAY")
+            icon:SetSize(18, 18)
+            icon:SetPoint("RIGHT", -7 - (#previewItems - j) * 20, 0)
+            A.PaintIcon(icon, item[1], theme)
+        end
+        self.themeButtons[theme] = button
+    end
+    self.iconSizeNote = UI.Label(panel, "", 4, -428, "GameFontHighlightSmall")
 end
 
 function S:Create()
@@ -250,7 +274,7 @@ end
 
 function S:SelectTab(name)
     self:Create()
-    if name == "Mail" and not A.MailFeaturesEnabled() or name == "Item rules" and not (A.MailFeaturesEnabled() or A.IsFeatureEnabled("junk")) then
+    if name == "Mail" and not A.MailFeaturesEnabled() or name == "Item rules" and not A.AnyFeatureEnabled() then
         name = "General"
     end
     local panel = self.panels[name]
@@ -321,22 +345,28 @@ function S:RefreshAppearance()
         UI.Select(button, choice == size)
         button:SetEnabled(not A.readOnly and not fullSize)
     end
-    self.themeChoice:SetText(theme)
-    self.themeChoice:SetEnabled(not A.readOnly and MenuUtil and MenuUtil.CreateContextMenu and true or false)
-    if self.previewSize ~= size or self.previewTheme ~= theme then
+    for name, button in pairs(self.themeButtons) do
+        UI.Select(button, name == theme)
+        button:SetEnabled(not A.readOnly)
+    end
+    local position = A.db.iconPosition
+    self.positionChoice:SetText(A.iconPositionLabels[position])
+    self.positionChoice:SetEnabled(not A.readOnly and size ~= "full" and MenuUtil and MenuUtil.CreateContextMenu and true or false)
+    if self.previewSize ~= size or self.previewTheme ~= theme or self.previewPosition ~= position then
         local side = size == "full" and 36 or size == "medium" and A.MediumMarkSize(36) or 14
-        local inset = size == "corner" and 3 or 1
         for state, mark in pairs(self.previewMarks) do
-            mark:SetPoint("TOPRIGHT", -inset, -inset)
+            mark:ClearAllPoints()
+            if size == "full" then mark:SetPoint("TOPLEFT", 1, -1)
+            else A.PlaceIcon(mark, mark:GetParent(), size == "corner" and 3 or 1) end
             mark:SetSize(side, side)
             mark:SetAlpha(A.MarkAlpha(size, theme))
             A.PaintIcon(mark, state)
         end
-        self.previewSize, self.previewTheme = size, theme
+        self.previewSize, self.previewTheme, self.previewPosition = size, theme, position
     end
-    local note = fullSize and "Border outlines the full item icon." or ""
+    local note = fullSize and "Border outlines the full item icon." or size == "full" and "Full marks cover the whole item icon." or ""
     if A.InCombat() then
-        note = (fullSize and note .. " " or "") .. "Bag and bank size changes apply when combat ends."
+        note = (note ~= "" and note .. " " or "") .. "Bag and bank size and position changes apply when combat ends."
     end
     self.iconSizeNote:SetText(note)
 end
@@ -364,7 +394,7 @@ function S:Refresh()
     if not self.frame or not self.frame:IsVisible() then return end
     if not self.selectedTab or self.panels[self.selectedTab].build then return end
     local mail = A.MailFeaturesEnabled()
-    local rules = mail or A.IsFeatureEnabled("junk")
+    local rules = A.AnyFeatureEnabled() and true or false
     if mail ~= self.showMail or rules ~= self.showRules then
         self.showMail, self.showRules = mail, rules
         local y = -19

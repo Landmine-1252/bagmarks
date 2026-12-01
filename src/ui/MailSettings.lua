@@ -116,17 +116,6 @@ function S:CreateMailPanel()
     self.recipient = addAddress(self, regular, "recipient", "Character override", "INV_Letter_15", -57,
         "Replaces the account default for mail from this character. Leave both defaults blank to keep unmatched items in your bags.",
         "Use account default")
-    self.usePreviousRecipient = UI.Button(regular, "Use previous recipient", 154, w - 154, 0, function()
-        if A.readOnly or A.char.recipient ~= "" or not A.db.previousRecipient then return end
-        self.recipient:ClearFocus()
-        A.Store:SetRecipient(A.db.previousRecipient)
-        A.db.previousRecipient = nil
-        self:RefreshRecipient()
-        A.Mail:QueueDraftUpdate()
-    end)
-    UI.Tip(self.usePreviousRecipient, "Previous account recipient", function()
-        return "Use " .. A.MailRoutes:DisplayName(A.db.previousRecipient) .. " as the default recipient for this character only."
-    end)
     UI.Line(regular, 0, -90, w)
     UI.Label(regular, "Crafting materials", 0, -100, "GameFontNormal")
     self.markMaterials = self:Check(regular, "autoMarkMaterials", "Mark new materials for Mail", 164, -92, w - 164,
@@ -134,22 +123,28 @@ function S:CreateMailPanel()
         function(_, enabled) A.Store:SetAutoMarkMaterials(enabled) end)
     UI.Tip(self.markMaterials, "Mark new materials for Mail", "When this character collects materials with an assigned recipient, mark the new or growing stack for Mail. Items addressed to you stay in your bags.")
     for i, material in ipairs(A.MailRoutes.materials) do
-        addAddress(self, regular, material.key, material.label, material.icon, -120 - (i - 1) * 29,
+        addAddress(self, regular, material.key, material.label, material.icon, -120 - (i - 1) * 28,
             material.tip or ("Receives " .. material.label:lower() .. " marked for Mail."))
     end
 
-    UI.Line(regular, 0, -272, w)
-    self.specialists = UI.Label(panel, "Specialist recipients", 0, -280, "GameFontNormal")
-    local specialist = CreateFrame("Frame", nil, panel)
-    specialist:SetSize(w, 28)
-    specialist.fields = panel.fields
-    self.disenchanterRow = specialist
-    addAddress(self, specialist, "disenchanter", A.MailRoutes.labels.disenchanter, "Trade_Engraving", 0,
+    UI.Line(regular, 0, -264, w)
+    self.specialists = UI.Label(panel, "Specialist recipients", 0, -271, "GameFontNormal")
+    -- Each specialist row shows only while its feature is on; RefreshRecipient stacks them.
+    local function specialistRow(key, label, icon, tip, hint)
+        local row = CreateFrame("Frame", nil, panel)
+        row:SetSize(w, 28)
+        row.fields = panel.fields
+        addAddress(self, row, key, label, icon, 0, tip, hint)
+        return row
+    end
+    self.disenchanterRow = specialistRow("disenchanter", A.MailRoutes.labels.disenchanter, "Trade_Engraving",
         "Receives items marked Disenchant. Leave blank to keep those items in your bags.", "Keep in bags")
-    addAddress(self, regular, "mageScrolls", "Mage scrolls", "INV_Scroll_03", -329,
+    self.auctionRow = specialistRow("auctioneer", A.MailRoutes.labels.auctioneer, "INV_Misc_Coin_02",
+        "Receives items marked Auction House, such as your auction alt. Leave blank to keep them in your bags.", "Keep in bags")
+    self.mageRow = specialistRow("mageScrolls", "Mage scrolls", "INV_Scroll_03",
         "Receives untranslated scrolls marked for Mail that a mage can decipher with Comprehension.")
 
-    local mailbox = UI.Panel(panel, 0, -368, w, 56)
+    local mailbox = UI.Panel(panel, 0, -382, w, 50)
     self.mailboxOptions = mailbox
     UI.Label(mailbox, "At the mailbox", 12, -8, "GameFontNormal")
     local half = w / 2
@@ -193,9 +188,10 @@ end
 
 function S:RefreshRecipient()
     if not self.mailMain then return end
-    local regular, disenchant = A.IsFeatureEnabled("mail"), A.IsFeatureEnabled("disenchant")
+    local regular = A.IsFeatureEnabled("mail")
     local field = self:EditingRecipient()
-    if field and field.key and not A.IsFeatureEnabled(field.key == "disenchanter" and "disenchant" or "mail") then
+    local features = { disenchanter = "disenchant", auctioneer = "auction" }
+    if field and field.key and not A.IsFeatureEnabled(features[field.key] or "mail") then
         field:ClearFocus()
     end
     if not regular and self.mailRecipes and self.mailRecipes:IsShown() then self:ShowMailRecipes(false) end
@@ -203,16 +199,22 @@ function S:RefreshRecipient()
     self.recipeBack:SetShown(regular)
     self.recipeButton:SetShown(regular)
     self.mailRulesButton:SetShown(regular)
-    self.disenchanterRow:SetShown(disenchant)
-    if self.showRegularMail ~= regular then
-        self.showRegularMail = regular
-        self.specialists:ClearAllPoints()
-        self.specialists:SetPoint("TOPLEFT", 0, regular and -280 or 24)
-        self.disenchanterRow:ClearAllPoints()
-        self.disenchanterRow:SetPoint("TOPLEFT", 0, regular and -300 or 0)
-        self.mailboxOptions:ClearAllPoints()
-        self.mailboxOptions:SetPoint("TOPLEFT", 0, regular and -368 or -44)
+    local rows = {}
+    for _, entry in ipairs({ { self.disenchanterRow, A.IsFeatureEnabled("disenchant") },
+        { self.auctionRow, A.IsFeatureEnabled("auction") }, { self.mageRow, regular } }) do
+        entry[1]:SetShown(entry[2])
+        if entry[2] then rows[#rows + 1] = entry[1] end
     end
+    self.specialists:ClearAllPoints()
+    self.specialists:SetPoint("TOPLEFT", 0, regular and -271 or 24)
+    local y = regular and -290 or 0
+    for _, row in ipairs(rows) do
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", 0, y)
+        y = y - 28
+    end
+    self.mailboxOptions:ClearAllPoints()
+    self.mailboxOptions:SetPoint("TOPLEFT", 0, y - 8)
     local canChoose = not A.readOnly and MenuUtil and MenuUtil.CreateContextMenu and true or false
     for _, field in ipairs(self.addressFields) do
         local address = A.MailRoutes:DisplayName(saved(field.key))
@@ -225,5 +227,4 @@ function S:RefreshRecipient()
         field:SetEnabled(not A.readOnly)
         field.choose:SetEnabled(canChoose)
     end
-    self.usePreviousRecipient:SetShown(not A.readOnly and A.char.recipient == "" and A.db.previousRecipient ~= nil)
 end

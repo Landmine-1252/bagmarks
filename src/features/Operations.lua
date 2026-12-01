@@ -23,9 +23,10 @@ local refusals = {
 -- Why a marked stack stays in the bags, in the order previews list them.
 Ops.holdReasons = {
     review = "changed since marked", excluded = "in a bag excluded from junk sales", busy = "busy",
-    quest = "quest items", refundable = "refundable", value = "without a sell price", bound = "bound or of unknown binding",
+    quest = "quest items", refundable = "refundable", unknown = "with unavailable quest or refund status",
+    value = "without a sell price", bound = "bound or of unknown binding",
 }
-local holdOrder = { "review", "excluded", "busy", "quest", "refundable", "value", "bound" }
+local holdOrder = { "review", "excluded", "busy", "quest", "refundable", "unknown", "value", "bound" }
 
 local function carriedItems()
     -- Reconcile before collecting or revalidating a batch. The usual scan
@@ -62,13 +63,18 @@ function Ops:Blocker(item, state)
     end
     if state == "junk" then
         if not A.API:BagAllowsJunkSale(item.bag) then return "excluded" end
-        if A.API:IsQuest(item) then return "quest" end
-        if A.API:Refundable(item) then return "refundable" end
+    elseif not A.IsMailMark(state) then return "mark"
+    elseif not A.API:HasMailableBinding(item) then return "bound" end
+    local quest = A.API:IsQuest(item)
+    if quest then return "quest" end
+    local refundable = A.API:Refundable(item)
+    if refundable then return "refundable" end
+    if quest == nil or refundable == nil then return "unknown" end
+    if state == "junk" then
         local price = A.API:SellPrice(item)
         if not price then return "value" end
         return nil, price
     end
-    if not A.IsMailMark(state) or not A.API:CanMail(item) then return "bound" end
 end
 
 function Ops:Eligible(item, state)
@@ -202,16 +208,17 @@ function Ops:CollectMail(toField, oneTimeRecipient)
             local blocker = self:Blocker(item, state)
             if blocker == "review" then review = review + 1 end
             if not blocker then
-                local to, _, _, noRecipient = A.MailRoutes:Resolve(item.itemID, state)
+                local to, _, _, noRecipient = A.MailRoutes:Resolve(item.itemID, state, item.link)
                 if to and (not toField or A.MailRoutes:MatchesToField(toField, to)) then
                     -- Pin the saved address for this batch even when To shows a bare name.
                     recipient = recipient or A.MailRoutes:Qualify(to)
                     if A.MailRoutes:SameRecipient(to, recipient) then
-                        entries[#entries + 1] = { guid = item.guid, count = item.count, itemID = item.itemID, state = state }
+                        entries[#entries + 1] = { guid = item.guid, count = item.count, itemID = item.itemID,
+                            link = item.link, state = state }
                     end
                 elseif oneTimeRecipient and state == "mail" and noRecipient then
                     unassigned[#unassigned + 1] = { guid = item.guid, count = item.count, itemID = item.itemID,
-                        state = state, oneOff = true }
+                        link = item.link, state = state, oneOff = true }
                 end
             end
         end
@@ -320,7 +327,7 @@ local function draftMatches(job)
 end
 
 local function routeMatches(entry, recipient)
-    local to, _, _, noRecipient = A.MailRoutes:Resolve(entry.itemID, entry.state)
+    local to, _, _, noRecipient = A.MailRoutes:Resolve(entry.itemID, entry.state, entry.link)
     if entry.oneOff then
         return entry.state == "mail" and noRecipient
             and A.MailRoutes:SameRecipient(A.MailRoutes:OneTimeRecipient(recipient), recipient)
@@ -471,10 +478,20 @@ function Ops:Poll()
         end
     else
         complete = stackLeftBags(job, items, scope)
+        if complete and CursorHasItem() then
+            local cursorGUID = A.Protection:CursorGUID()
+            if cursorGUID == job.pending.guid then
+                self:Cancel("Sale stopped. The stack being sold is on your cursor.")
+                return
+            end
+            -- An unreadable cursor could still be holding the pending stack.
+            complete = cursorGUID ~= nil
+        end
     end
     if complete then
-        -- Mail marks remain even after success: removing attachments or failed sends
-        -- must not lose the mark. Stale GUID records cannot mark a different copy.
+        -- Attached Mail keeps its mark until the letter is sent: removing an
+        -- attachment or a failed send must not lose it. A confirmed sale is final.
+        if job.kind == "junk" then A.Store:Forget(job.pending.guid) end
         job.completed = job.completed + 1
         job.pending = nil
         job.index = job.index + 1
@@ -493,7 +510,7 @@ function Ops:RefreshButtons()
         self.sellButton:SetText(automatic and "Stop Selling" or "Sell Marked Junk")
         local show = A.IsEnabled() and A.IsFeatureEnabled("junk") and A.merchantOpen == true
         self.sellButton:SetShown(show)
-        self.sellButton:SetEnabled(show and (automatic or not self.job) and A.API:MerchantReady() and true or false)
+        self.sellButton:SetEnabled(show and (automatic or (not self.job and A.API:MerchantReady())) and true or false)
     end
     if self.mailButton then
         local show = A.mailOpen == true and A.Mail:Available()

@@ -2,7 +2,7 @@
 ## Title: BagMarks
 ## Notes: Protect gear, sell marked junk, and prepare mail for your alts. Choose the features you use.
 ## Author: BagMarks contributors
-## Version: 1.5.0
+## Version: 1.6.0
 ## SavedVariables: BagMarksDB
 ## SavedVariablesPerCharacter: BagMarksCharDB
 ## OptionalDeps: EllesmereUIBags
@@ -14,6 +14,7 @@
 src/core/Core.lua
 src/core/API.lua
 src/core/Interaction.lua
+src/core/Rules.lua
 src/features/MailRoutes.lua
 src/core/Store.lua
 src/features/Protection.lua

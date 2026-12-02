@@ -67,6 +67,10 @@ function A.Slash(message)
     elseif command == "mode" then A.ToggleMode()
     elseif command == "minimap" then A.SetOption("minimap", not A.db.minimap)
     elseif command == "theme" then A.CycleTheme()
+    elseif command == "backup" then
+        A.Settings:SelectTab("Backup")
+        A.Settings.frame:Show()
+        A.Settings.frame:Raise()
     elseif command == "debug" then A.Diagnostics:Open(message:match("^%s*%S+%s*(.-)%s*$"))
     elseif command == "reset" then
         local shortcut = A.Interaction.modifierLabels[A.defaults.modifier] .. " + " .. A.Interaction.buttonLabels[A.defaults.mouseButton]
@@ -74,6 +78,7 @@ function A.Slash(message)
     else
         A.Print("/bm opens settings. Use /bm mode to mark several items.")
         A.Print("/bm minimap toggles the minimap button. /bm theme changes your icons.")
+        A.Print("/bm backup exports or imports your settings and item rules.")
         A.Print("/bm reset restores preferences. /bm debug or /bmcheck opens diagnostics.")
     end
 end

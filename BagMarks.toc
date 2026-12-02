@@ -17,6 +17,7 @@ src/core/Interaction.lua
 src/core/Rules.lua
 src/features/MailRoutes.lua
 src/core/Store.lua
+src/core/Backup.lua
 src/features/Protection.lua
 src/ui/Themes.lua
 src/ui/UI.lua
@@ -29,6 +30,7 @@ src/ui/Bindings.lua
 src/ui/Settings.lua
 src/ui/MailSettings.lua
 src/ui/ItemRules.lua
+src/ui/BackupSettings.lua
 src/ui/Minimap.lua
 src/ui/Diagnostics.lua
 src/core/Main.lua

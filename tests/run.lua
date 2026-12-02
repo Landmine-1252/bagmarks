@@ -1228,5 +1228,6 @@ dofile("tests/icon_size.lua")(M, A, test, eq, mark)
 dofile("tests/diagnostics.lua")(M, A, test, eq, mark)
 dofile("tests/rules.lua")(M, A, test, eq, mark)
 dofile("tests/auction.lua")(M, A, test, eq, mark)
+dofile("tests/backup.lua")(M, A, test, eq, mark)
 
 print(string.format("%d mocked tests passed under %s. No in-game or taint testing was performed.", passed, _VERSION))

@@ -39,6 +39,10 @@ local pages = {
     { "Mail", mailDetail, "CreateMailPanel" },
     { "Item rules", rulesDetail, "CreateRuleList" },
     { "Appearance", "Choose how marks appear in your bags and bank.", "CreateAppearance" },
+    { "Backup", function()
+        if A.readOnly then return "Your saved settings belong to a newer version of BagMarks." end
+        return "Save your settings, item rules and mail recipients as text, or restore them on any account."
+    end, "CreateBackup" },
 }
 
 local function optionValue(key)
@@ -422,6 +426,7 @@ function S:Refresh()
         self:RefreshMode()
     elseif self.selectedTab == "Appearance" then self:RefreshAppearance()
     elseif self.selectedTab == "Mail" then self:RefreshRecipient()
+    elseif self.selectedTab == "Backup" then self:RefreshBackup()
     elseif self.ruleFrame and self.ruleFrame:IsVisible() then self:RefreshRuleEditor() end
     for _, check in pairs(self.checks) do
         if check:IsVisible() then paintCheck(check) end

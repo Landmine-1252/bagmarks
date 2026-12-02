@@ -78,8 +78,12 @@ In **Marking**, choose your mouse shortcut or switch its action to **Cycle marks
 
 **Appearance** controls icon style, size, position, and tooltip labels. Small and medium marks can sit in any corner of the item icon or in its center. You can hide the minimap button and open settings from the game's AddOns compartment or with **`/bm`**.
 
+## Back up your settings
+
+Open **Backup** in settings, or type **`/bm backup`**. Click **Export**, press Ctrl+C, and paste the text somewhere safe. It holds your settings, item rules and mail recipients, but not the marks on your items. To restore, paste the text into the box and click **Import**. BagMarks shows what the backup holds and asks before it replaces anything. Imported rules mark only items you pick up afterward.
+
 ## Install or update
 
-Extract the **BagMarks** folder from the release ZIP into your WoW Forever `Interface/AddOns` folder and restart the game. To update, replace the addon folder. Updates keep your marks, rules, mail destinations, shortcuts, and preferences. Version 1.6.0 is the exception: it starts fresh and clears saved data from earlier versions. [Download a release](https://github.com/Landmine-1252/bagmarks/releases) · [What's new](CHANGELOG.md)
+Extract the **BagMarks** folder from the release ZIP into your WoW Forever `Interface/AddOns` folder and restart the game. To update, replace the addon folder. Updates keep your marks, rules, mail destinations, shortcuts, and preferences. Export a backup first if you want a copy. Version 1.6.0 is the exception: it starts fresh and clears saved data from earlier versions. [Download a release](https://github.com/Landmine-1252/bagmarks/releases) · [What's new](CHANGELOG.md)
 
 For the full command list, use **`/bm help`**. To report a problem, run **`/bm debug`**, copy the report, and include which bag UI you use and what you expected to happen. [Report an issue](https://github.com/Landmine-1252/bagmarks/issues) · [Build and test](docs/TESTING.md) · [MIT license](LICENSE)

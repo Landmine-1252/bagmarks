@@ -2,6 +2,7 @@
 
 ## 1.6.1 - Marks stay put when stacks grow
 
+- New **Backup** page in settings, also opened with **`/bm backup`**. **Export** shows your settings, item rules (for all characters and each character) and mail recipients as text to copy and keep. Paste that text and click **Import** to restore it after a reinstall or on another account. Importing asks first and replaces the account's settings, rules and recipients. Your marks and keybindings are kept, and imported rules mark only items you pick up afterward. A character's default recipient comes back only on that character.
 - A marked stack keeps its mark when looting, crafting, buying or mail adds to it. Before, crafting more of a Junk item dimmed its mark and kept it from selling.
 - When new items fill your stacks and spill into a new stack, the new stack gets their mark, as long as every stack of that item in your bags is full and has the same mark. Overflow from a Junk stack sells with it, and overflow from a Locked stack is protected at once. Gear and items whose stacks have different marks are unaffected, and an item rule still decides first.
 - A mark still dims when another stack of the same item merges into it, including units you split onto the cursor and drop later, or when mail you take from the inbox joins a Mail, Disenchant or Auction House stack. Reapply the mark to include the stack.

@@ -45,23 +45,9 @@ local function readRules(saved)
     return rules
 end
 
--- Saves from earlier schemas are not imported: an upgrade starts fresh.
--- A save from a newer version is left untouched and BagMarks stays inactive.
-local function current(saved)
-    return type(saved) == "table" and finite(saved.schema) and saved.schema == A.schema and saved or nil
-end
-
-function Store:Initialize()
-    self.pendingRuleIDs, self.incompleteInventory, self.inventoryDirty = nil, nil, nil
-    self.lockedGUIDs, self.loopAlerts, self.movingIDs = {}, {}, nil
-    local function newer(saved) return type(saved) == "table" and finite(saved.schema) and saved.schema > A.schema end
-    A.readOnly = newer(BagMarksDB) or newer(BagMarksCharDB)
-    -- An earlier version's save is cleared, and the player is told once.
-    self.freshStart = not A.readOnly and ((type(BagMarksDB) == "table" and not current(BagMarksDB))
-        or (type(BagMarksCharDB) == "table" and not current(BagMarksCharDB)))
-    -- A character without a current save has no record of its inventory.
-    local firstLogin = not current(BagMarksCharDB)
-    local account, character = current(BagMarksDB) or {}, current(BagMarksCharDB) or {}
+-- Account settings and rules from a save or a backup, with every invalid
+-- or missing value replaced by its default.
+local function readAccount(account)
     local db = { schema = A.schema }
     for key, default in pairs(A.defaults) do
         local value = account[key]
@@ -101,6 +87,31 @@ function Store:Initialize()
             if next(rules.ids) or next(rules.names) then db.characterRules[guid] = rules end
         end
     end
+    return db
+end
+
+function Store:ReadAccount(account)
+    return readAccount(tableOrEmpty(account))
+end
+
+-- Saves from earlier schemas are not imported: an upgrade starts fresh.
+-- A save from a newer version is left untouched and BagMarks stays inactive.
+local function current(saved)
+    return type(saved) == "table" and finite(saved.schema) and saved.schema == A.schema and saved or nil
+end
+
+function Store:Initialize()
+    self.pendingRuleIDs, self.incompleteInventory, self.inventoryDirty = nil, nil, nil
+    self.lockedGUIDs, self.loopAlerts, self.movingIDs = {}, {}, nil
+    local function newer(saved) return type(saved) == "table" and finite(saved.schema) and saved.schema > A.schema end
+    A.readOnly = newer(BagMarksDB) or newer(BagMarksCharDB)
+    -- An earlier version's save is cleared, and the player is told once.
+    self.freshStart = not A.readOnly and ((type(BagMarksDB) == "table" and not current(BagMarksDB))
+        or (type(BagMarksCharDB) == "table" and not current(BagMarksCharDB)))
+    -- A character without a current save has no record of its inventory.
+    local firstLogin = not current(BagMarksCharDB)
+    local account, character = current(BagMarksDB) or {}, current(BagMarksCharDB) or {}
+    local db = readAccount(account)
     local char = { schema = A.schema, recipient = recipientName(character.recipient), autoMarkMaterials = character.autoMarkMaterials == true,
         marks = {}, observed = {}, review = {}, ruleBaselines = {} }
     for source, bags in pairs(tableOrEmpty(character.ruleBaselines)) do
@@ -687,4 +698,38 @@ function Store:ResetSettings()
     A.Mail:InstallHooks()
     A.Operations:CreateButtons()
     A.Refresh()
+end
+
+-- Replace the account's settings, item rules and mail recipients with a
+-- backup's (see Backup.lua), checked like a save. This character's default
+-- recipient and material marking come along only from its own backup. Item
+-- marks are kept, and imported rules mark only items picked up afterward.
+function Store:Import(backup)
+    if A.readOnly or A.InCombat() or type(backup) ~= "table" then return false end
+    local db = readAccount(tableOrEmpty(backup.account))
+    -- Characters this account has seen stay available as recipients.
+    for address in pairs(A.db.knownCharacters) do db.knownCharacters[address] = true end
+    for _, state in ipairs(A.markOrder) do
+        if A.merchantOpen and db.features[state] and not A.IsFeatureEnabled(state) then A.Protection:BaselineBuybackMark(state) end
+    end
+    -- BagMarksDB and A.db are the same table. Refill it in place.
+    for key in pairs(A.db) do A.db[key] = nil end
+    for key, value in pairs(db) do A.db[key] = value end
+    local character, guid = tableOrEmpty(backup.character), A.Rules:PlayerGUID()
+    if guid and character.guid == guid then
+        A.char.recipient = recipientName(character.recipient)
+        A.char.autoMarkMaterials = character.autoMarkMaterials == true
+    end
+    A.mode = false
+    A.Operations:Cancel()
+    A.Mail:Pause()
+    A.MailRoutes:RememberPlayer()
+    self:BaselineRules()
+    A.Settings:RulesChanged()
+    A.Bags:InstallHooks()
+    A.Mail:InstallHooks()
+    A.Operations:CreateButtons()
+    A.Mail:QueueDraftUpdate()
+    A.Refresh()
+    return true
 end

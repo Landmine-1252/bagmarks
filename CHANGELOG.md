@@ -1,8 +1,17 @@
 # BagMarks Changelog
 
+## 1.7.0 - Rules by quality
+
+- Item rules can match an item's quality. In the rule editor, choose **Match items by → Quality**, pick a quality such as **Epic or better**, and check **Gear only** to match just weapons and armor, including rings, necklaces, trinkets and cloaks. For example, **Epic or better gear → Locked** protects every epic piece you loot, and **Poor items → Junk** marks grey items to sell. A quality rule can choose a mail recipient too.
+- When rules overlap, an item rule beats a name rule, and a name rule beats a quality rule. Among quality rules, Gear only beats all items, an exact quality beats "or better", and a higher quality beats a lower one. This character's rules still come first.
+- Starting a rule from an item and switching to Quality suggests that item's quality, with Gear only checked for gear. The editor lists the items in your bags that the rule matches.
+- **Check an item** in Item rules shows which rule marks an item's new copies, the other rules that match it but don't decide, and where its Mail goes, including mail loops. Type an item ID or Shift-click an item in your bags. **Edit rule** opens the deciding rule, or a new rule for the item.
+- Shift-clicking an item while the rule editor's item field is selected fills in the item.
+- A dimmed stack's menu has **Keep mark**, which accepts the merged items in one click. With more than one changed stack, **Keep marks on all changed stacks** accepts them all. At a merchant, **Sell Marked Junk** offers **Keep changed** to add changed Junk stacks to the sale, and asks first when changed stacks are all that's left.
+- New **Backup** page in settings, also opened with **`/bm backup`**. **Export** shows your settings, item rules (for all characters and each character) and mail recipients as text to copy and keep. Paste that text and click **Import** to restore it after a reinstall or on another account, or **Add rules** to add its rules to yours. Import asks first and replaces the account's settings, rules and recipients. Add rules adds only the rules for all characters that you don't have yet, without their mail recipients, and leaves everything else alone. Your marks and keybindings are kept, and imported rules mark only items you pick up afterward. A character's default recipient comes back only on that character.
+
 ## 1.6.1 - Marks stay put when stacks grow
 
-- New **Backup** page in settings, also opened with **`/bm backup`**. **Export** shows your settings, item rules (for all characters and each character) and mail recipients as text to copy and keep. Paste that text and click **Import** to restore it after a reinstall or on another account. Importing asks first and replaces the account's settings, rules and recipients. Your marks and keybindings are kept, and imported rules mark only items you pick up afterward. A character's default recipient comes back only on that character.
 - A marked stack keeps its mark when looting, crafting, buying or mail adds to it. Before, crafting more of a Junk item dimmed its mark and kept it from selling.
 - When new items fill your stacks and spill into a new stack, the new stack gets their mark, as long as every stack of that item in your bags is full and has the same mark. Overflow from a Junk stack sells with it, and overflow from a Locked stack is protected at once. Gear and items whose stacks have different marks are unaffected, and an item rule still decides first.
 - A mark still dims when another stack of the same item merges into it, including units you split onto the cursor and drop later, or when mail you take from the inbox joins a Mail, Disenchant or Auction House stack. Reapply the mark to include the stack.

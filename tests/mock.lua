@@ -217,7 +217,7 @@ BankFrame:Hide()
 UISpecialFrames, SlashCmdList = {}, {}
 DEFAULT_CHAT_FRAME = { AddMessage = function(_, message) M.messages[#M.messages + 1] = message end }
 Enum = { BagIndex = { Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3, Bag_4 = 4, ReagentBag = 5 },
-    ItemClass = { Tradegoods = 7, Recipe = 9 },
+    ItemClass = { Weapon = 2, Armor = 4, Tradegoods = 7, Recipe = 9 },
     BagSlotFlags = { ExcludeJunkSell = 64 },
     BankType = { Character = 0, Account = 2 }, TooltipDataType = { Item = 0 },
     PlayerInteractionType = { MailInfo = 17 } }
@@ -318,6 +318,10 @@ C_Item = {
         return item and not item.uncached and (item.secretName or item.name) or nil
     end,
     GetItemIconByID = function(id) return M.info[id] and M.info[id].texture end,
+    GetItemQualityByID = function(info)
+        local item = M.info[info]
+        if item and not item.uncached then return item.quality or 1 end
+    end,
     RequestLoadItemDataByID = function(id) M.requestedItems[id] = (M.requestedItems[id] or 0) + 1 end,
     GetItemInfoInstant = function(id)
         local item = M.info[id]
@@ -618,6 +622,7 @@ function M.menuButton(menu, text)
     error("Missing menu button: " .. text)
 end
 M.tooltipCallbacks = {}
+function ChatEdit_InsertLink() return false end
 TooltipDataProcessor = { AddTooltipPostCall = function(_, callback) M.tooltipCallbacks[#M.tooltipCallbacks + 1] = callback end }
 function hooksecurefunc(object, method, callback)
     local original = object[method]

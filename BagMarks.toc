@@ -2,7 +2,7 @@
 ## Title: BagMarks
 ## Notes: Lock the items you can't lose and send the rest where it belongs: to your alts, the Auction House, or the vendor. Rules mark new loot for you.
 ## Author: BagMarks contributors
-## Version: 1.6.1
+## Version: 1.7.0
 ## SavedVariables: BagMarksDB
 ## SavedVariablesPerCharacter: BagMarksCharDB
 ## OptionalDeps: EllesmereUIBags
@@ -30,6 +30,7 @@ src/ui/Bindings.lua
 src/ui/Settings.lua
 src/ui/MailSettings.lua
 src/ui/ItemRules.lua
+src/ui/RuleCheck.lua
 src/ui/BackupSettings.lua
 src/ui/Minimap.lua
 src/ui/Diagnostics.lua

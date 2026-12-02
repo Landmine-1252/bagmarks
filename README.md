@@ -44,17 +44,21 @@ Material marking starts off. Turning it on leaves existing stacks alone until yo
 
 A rule marks every new copy of an item as soon as it reaches your bags. Open an item's mark menu and choose **Item rule…**, or click **Add rule** in **Item rules**. From an item, the editor suggests the stack's current mark, and a Mail rule starts in the recipient field.
 
-**Match an item or a name.** Choose **Item ID** to match one item, or **Name contains** to match every item whose name includes some text. Matching ignores case, and `*` stands for any text, so `Scroll*Agility` matches *Scroll of Agility II*. The editor shows which items in your bags a name rule matches.
+**Match an item, a name or a quality.** Choose **Item ID** to match one item, or **Name contains** to match every item whose name includes some text. Matching ignores case, and `*` stands for any text, so `Scroll*Agility` matches *Scroll of Agility II*. Choose **Quality** to match every item of a quality, such as **Epic** or **Rare or better**, and check **Gear only** to match just weapons and armor, including rings, necklaces, trinkets and cloaks. The editor shows which items in your bags a name or quality rule matches. While the item field is selected, Shift-click an item to fill it in.
 
 **Then choose what happens.** Pick a mark for new copies: **Locked**, **Mail**, **Junk**, **Disenchant** or **Auction House**. For Mail, you can also name a recipient. Examples:
 
 - **Item ID** Hearthstone → **Locked**. Every Hearthstone you get is protected from selling, mailing and deleting.
 - **Name contains** `Scroll:` → **Mail** to your mage. New scrolls on any character are marked and attach the next time you open Send Mail.
 - **Name contains** `Linen` → **Mail** to your tailor. The tailor keeps its own linen.
+- **Quality** Epic or better, Gear only → **Locked**. Every epic weapon or armor piece you loot is protected.
+- **Quality** Poor → **Junk**. Grey items are marked to sell.
 
 **Choose who a rule is for.** Each rule shows an icon: a group for all your characters, a single head for this character only. Click it to switch. Use a character rule for exceptions, such as keeping linen on your tailor while every other character mails it. This character's rules come before account rules. A character's first login records its existing stacks without marking them.
 
-**When rules overlap, the most specific one wins.** An item rule beats a name rule, and longer name text beats shorter text. The mark and the recipient are decided separately, so a name rule's recipient still applies to an item whose mark comes from its item rule. The item menu shows which rule marks new copies.
+**When rules overlap, the most specific one wins.** An item rule beats a name rule, a name rule beats a quality rule, and longer name text beats shorter text. Among quality rules, Gear only beats all items, an exact quality beats "or better", and a higher quality beats a lower one. The mark and the recipient are decided separately, so a name rule's recipient still applies to an item whose mark comes from its item rule. The item menu shows which rule marks new copies.
+
+**Check an item.** Click **Check an item** in **Item rules**, then type an item ID or Shift-click an item in your bags. It shows which rule marks new copies, which other rules match but don't decide, and where marked Mail goes.
 
 **No mail loops.** A Mail rule leaves items in the recipient's own bags. If your rules would send an item around in a circle, for example Main mails linen to Tailor and Tailor forwards it back to Main, BagMarks warns you when you save the rule, the rule list shows the loop, and the stack stays unmarked. A Mail rule without a recipient uses each character's mail settings and doesn't mark mail that character receives.
 
@@ -66,7 +70,7 @@ A rule marks every new copy of an item as soon as it reaches your bags. Open an 
 
 At a merchant, click **Sell Marked Junk** to review up to 12 stacks and their value. The preview and the chat message after the sale tell you how many more stacks can sell in your next batch. If you'd like to skip the preview on future visits, enable **Automatically sell marked junk** in General. It starts off. Click **Stop Selling** to keep the rest of a running batch. Both sale options respect the game's per-bag junk-selling exclusions.
 
-**A dimmed mark needs review.** Items you loot, craft or buy join a marked stack and keep its mark. When they fill your stacks and spill into a new one, the new stack gets the mark too, as long as every stack of that item in your bags is full and has the same mark. If another stack of the same item merges into a marked stack, BagMarks keeps the mark but leaves the stack in your bags, because it can't tell whether the merged items belong with it. The same happens when mail you take from the inbox joins a stack marked for Mail, Disenchant or Auction House. The mark dims, and the merchant or mailbox tells you once per visit. Reapply the mark to include the stack. To mark new stacks of an item automatically, save a rule for it.
+**A dimmed mark needs review.** Items you loot, craft or buy join a marked stack and keep its mark. When they fill your stacks and spill into a new one, the new stack gets the mark too, as long as every stack of that item in your bags is full and has the same mark. If another stack of the same item merges into a marked stack, BagMarks keeps the mark but leaves the stack in your bags, because it can't tell whether the merged items belong with it. The same happens when mail you take from the inbox joins a stack marked for Mail, Disenchant or Auction House. The mark dims, and the merchant or mailbox tells you once per visit. Choose **Keep mark** in the stack's menu to include the merged items, or **Keep marks on all changed stacks** to accept every dimmed stack at once. **Sell Marked Junk** also offers to keep changed Junk stacks before it sells. To mark new stacks of an item automatically, save a rule for it.
 
 At merchants, active Locked, Mail, Disenchant, and Auction House marks also help reserve those stacks from other sellers. Some client actions can bypass an addon's holds. If another seller takes a protected stack, BagMarks attempts to recover that exact stack while it's still in buyback. [Protection details and limits](docs/API_COMPATIBILITY.md)
 
@@ -80,7 +84,7 @@ In **Marking**, choose your mouse shortcut or switch its action to **Cycle marks
 
 ## Back up your settings
 
-Open **Backup** in settings, or type **`/bm backup`**. Click **Export**, press Ctrl+C, and paste the text somewhere safe. It holds your settings, item rules and mail recipients, but not the marks on your items. To restore, paste the text into the box and click **Import**. BagMarks shows what the backup holds and asks before it replaces anything. Imported rules mark only items you pick up afterward.
+Open **Backup** in settings, or type **`/bm backup`**. Click **Export**, press Ctrl+C, and paste the text somewhere safe. It holds your settings, item rules and mail recipients, but not the marks on your items. To restore, paste the text into the box and click **Import**. BagMarks shows what the backup holds and asks before it replaces anything. To share rules with a friend, have them paste your backup and click **Add rules**: it adds your rules for all characters that they don't have yet, without your mail recipients or settings. Imported and added rules mark only items you pick up afterward.
 
 ## Install or update
 

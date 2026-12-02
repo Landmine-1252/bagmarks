@@ -25,7 +25,7 @@ local function rulesDetail()
         if A.IsFeatureEnabled("mail") then detail = detail .. "\nRecipients still apply to items you mark for mail." end
         return detail
     end
-    return "Match an item ID or part of a name. Click a rule's icon to use it on all characters or just this one."
+    return "Match an item ID, part of a name or a quality. Click a rule's icon to use it on all characters or just this one."
 end
 
 local function mailDetail()

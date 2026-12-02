@@ -149,7 +149,8 @@ function UI.Window(name, title, width, height, parent, strata)
 end
 
 -- Cancel, Escape and closing all decline. cancelText names that choice.
-function UI:Confirm(title, text, acceptText, callback, cancelText)
+-- extra, { text, callback }, adds a third choice between the two.
+function UI:Confirm(title, text, acceptText, callback, cancelText, extra)
     if not self.confirm then
         local f = self.Window("BagMarksConfirm", "BagMarks", 390, 340, nil, "FULLSCREEN_DIALOG")
         local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
@@ -171,8 +172,13 @@ function UI:Confirm(title, text, acceptText, callback, cancelText)
             if action then action() end
         end)
         f.cancel = self.Button(f, "Cancel", 160, 210, -298, function() f:Hide() end)
+        f.extra = self.Button(f, "", 112, 139, -298, function()
+            local action = f.extraCallback
+            f:Hide()
+            if action then action() end
+        end)
         -- Escape, Cancel, and programmatic close all discard the pending action.
-        f:SetScript("OnHide", function() f.callback = nil end)
+        f:SetScript("OnHide", function() f.callback, f.extraCallback = nil, nil end)
         self.confirm = f
     end
     local f = self.confirm
@@ -183,6 +189,14 @@ function UI:Confirm(title, text, acceptText, callback, cancelText)
     f.accept:SetText(acceptText)
     f.cancel:SetText(cancelText or "Cancel")
     f.callback = callback
+    f.extraCallback = extra and extra[2]
+    f.extra:SetShown(extra ~= nil)
+    f.extra:SetText(extra and extra[1] or "")
+    -- Three choices share the row; two keep their full width.
+    local width = extra and 112 or 160
+    f.accept:SetWidth(width)
+    f.cancel:SetWidth(width)
+    f.cancel:SetPoint("TOPLEFT", extra and 258 or 210, -298)
     f:Show()
     f:Raise()
 end
@@ -216,17 +230,42 @@ local function itemRuleActions(root, item, grouped)
     end)
 end
 
+-- Apply a mark chosen from a menu, if the stack is still the one it showed.
+local function setFromMenu(item, state)
+    if not A.IsEnabled() or (state and not A.IsFeatureEnabled(state)) then return end
+    local current = A.API:Find(item.guid, true, true, item)
+    if current and current.count == item.count and current.link == item.link then A.Store:Set(current, state)
+    elseif current then A.Print("That stack changed. Reopen its menu to review it.")
+    else A.Print("That item is no longer available. Open its menu again.") end
+end
+
+-- A dimmed stack took items from another stack of the same item. Keeping the
+-- mark accepts them, as reapplying it does.
+local function changedChoices(root, item)
+    local state = A.Store:Get(item.guid)
+    if not state then
+        root:CreateTitle("Stack changed. Reapply a mark to review.")
+        return
+    end
+    root:CreateTitle("Stack changed: another stack merged into it.")
+    root:CreateButton("Keep " .. A.states[state] .. " mark", function() setFromMenu(item, state) end)
+    local changed = #A.Store:ChangedStacks()
+    if changed > 1 then
+        root:CreateButton("Keep marks on all " .. changed .. " changed stacks", function()
+            local kept = A.Store:KeepChanged()
+            if kept then A.Print("Kept the marks on " .. kept .. " changed stack(s).")
+            else A.Print("You can keep changed marks after combat.") end
+        end)
+    end
+end
+
 function UI:ItemChoices(root, item)
     local guid = item.guid
-    if A.char.review[guid] then root:CreateTitle("Stack changed. Reapply a mark to review.") end
+    if A.char.review[guid] then changedChoices(root, item) end
 
     local function addChoice(label, state)
         local option = root:CreateRadio(label, function() return A.Store:Get(guid) == state end, function()
-            if not A.IsEnabled() or (state and not A.IsFeatureEnabled(state)) then return end
-            local current = A.API:Find(guid, true, true, item)
-            if current and current.count == item.count and current.link == item.link then A.Store:Set(current, state)
-            elseif current then A.Print("That stack changed. Reopen its menu to review it.")
-            else A.Print("That item is no longer available. Open its menu again.") end
+            setFromMenu(item, state)
         end)
         if state then
             option:AddInitializer(function(button)

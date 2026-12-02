@@ -1,6 +1,6 @@
--- Shared item rules: match an item ID or text in the item's name, then mark
--- new copies, choose where marked Mail goes, or both. Editing one action must
--- preserve the other.
+-- Shared item rules: match an item ID, text in the item's name or a quality,
+-- then mark new copies, choose where marked Mail goes, or both. Editing one
+-- action must preserve the other.
 local _, A = ...
 local S, UI = A.Settings, A.UI
 local pageSize = 7
@@ -9,7 +9,9 @@ local markChoices = { { false, "No automatic mark" }, { "locked", "Locked" }, { 
 local markFilters = { { "all", "All future marks" }, { "locked", "Locked" }, { "mail", "Mail" }, { "junk", "Junk" },
     { "disenchant", "Disenchant" }, { "auction", "Auction House" }, { "none", "No automatic mark" } }
 local recipientFilters = { { "all", "All mail recipients" }, { "custom", "Rule recipient" }, { "category", "Use mail settings" } }
-local matchLabels = { id = "Item ID", name = "Name contains" }
+local matchLabels = { id = "Item ID", name = "Name contains", quality = "Quality" }
+-- Quality conditions offered in the editor: { level, or better }.
+local qualityChoices = { { 0 }, { 1 }, { 2 }, { 2, true }, { 3 }, { 3, true }, { 4 }, { 4, true }, { 5 } }
 local matchHints = { id = "Enter an item ID or paste an item link", name = "Part of the item name. * matches any text" }
 local nameIcon = "Interface\\Icons\\INV_Misc_Spyglass_03"
 local scopeIcons = { account = "Interface\\Icons\\INV_Misc_GroupNeedMore", character = "Interface\\Icons\\INV_Misc_Head_Human_01" }
@@ -54,10 +56,23 @@ local function itemID(text)
     local id = tonumber(text:match("^%s*(%d+)%s*$") or text:match("|Hitem:(%d+)[:|]"))
     if id and id > 0 and id <= 2147483647 then return id end
 end
+S.ItemIDFrom = itemID
 
 local function itemName(id)
     local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
     if A.Safe(name) and type(name) == "string" and name ~= "" then return name end
+end
+
+local function qualityText(level, better)
+    local text = A.Rules.qualities[level] .. (better and " or better" or "")
+    return "|cff" .. A.Rules.qualityColors[level] .. text .. "|r"
+end
+
+-- The quality condition an item suggests: its own quality, gear only for gear.
+local function suggestedQuality(id)
+    local quality = id and A.Rules:ItemQuality(id)
+    if not quality or not A.Rules.qualities[quality] then return "4+" end
+    return A.Rules:QualityValue(math.min(quality, 5), false, A.Rules:IsGear(id) == true)
 end
 
 function S:RuleName(id)
@@ -80,6 +95,7 @@ function S:RulesChanged()
 end
 
 function S:RuleItemLoaded(id, success)
+    if self.checkFrame and self.checkFrame:IsShown() then self:RefreshRuleCheck() end
     if not self.requestedRuleItems or not A.Safe(id) or type(id) ~= "number" or not A.Safe(success) or not success then return end
     if self.requestedRuleItems[id] then
         local name = itemName(id)
@@ -181,13 +197,16 @@ function S:CreateRuleList(panel)
     self.ruleEmpty = UI.Label(panel, "", 12, -136)
     self.ruleEmpty:SetWidth(w - 24)
     self.ruleEmpty:SetJustifyH("CENTER")
-    self.ruleCount = UI.Label(panel, "", 2, -431, "GameFontHighlightSmall")
+    self.ruleCheck = UI.Button(panel, "Check an item", 124, 0, -424, function() self:OpenRuleCheck() end)
+    UI.Tip(self.ruleCheck, "Check an item", "See which rule marks an item's new copies, which other rules match it, and where its Mail goes.")
+    self.ruleCount = UI.Label(panel, "", 136, -431, "GameFontHighlightSmall")
     self.prevRules = UI.Button(panel, "Previous", 80, w - 166, -424, function() self.rulePage = self.rulePage - 1; self:RefreshRules() end)
     self.nextRules = UI.Button(panel, "Next", 78, w - 78, -424, function() self.rulePage = self.rulePage + 1; self:RefreshRules() end)
 end
 
--- Where a rule's marked Mail goes. An item rule resolves fully; a name rule
--- can only name its own recipient, since categories depend on each item.
+-- Where a rule's marked Mail goes. An item rule resolves fully; name and
+-- quality rules can only name their own recipient, since categories depend
+-- on each item.
 local function ruleDestination(key, rule, kind, value)
     local state = rule.mark
     if kind == "id" then
@@ -197,7 +216,7 @@ local function ruleDestination(key, rule, kind, value)
     elseif A.MailRoutes.specialists[state] then
         if A.IsFeatureEnabled(state) then return A.MailRoutes:Resolve(nil, state) end
     elseif A.IsFeatureEnabled("mail") then
-        if rule.to then return A.MailRoutes:Deliverable(rule.to, "Name rule") end
+        if rule.to then return A.MailRoutes:Deliverable(rule.to, kind == "name" and "Name rule" or "Quality rule") end
         return nil, "Use mail settings"
     end
 end
@@ -224,21 +243,23 @@ function S:RefreshRules(revealKey)
         local recipientMatches = recipientFilter == "all" or recipientFilter == filterKind or recipientFilter == "name:" .. nameKey
         if (markFilter == "all" or markFilter == (state or "none")) and recipientMatches then
             local title = kind == "id" and self:RuleName(value) or A.Rules:Describe(key)
-            local detail = kind == "id" and ("ID " .. value) or "Any matching item"
+            local detail = kind == "id" and ("ID " .. value) or kind == "quality" and "Item quality" or "Any matching item"
             local mark = A.states[state] or "None"
             if state and not A.IsFeatureEnabled(state) then mark = mark .. " (off)" end
             local where = scope == "character" and "this character" or "all characters account"
             local searchable = title .. " " .. (kind == "id" and value or "") .. " " .. mark .. " " .. filterName
                 .. " " .. (reason or "") .. " " .. where
             if search == "" or searchable:lower():find(search, 1, true) then
-                rows[#rows + 1] = { key = key, id = kind == "id" and value or nil, name = title, detail = detail, mark = mark,
+                local level = kind == "quality" and A.Rules:ParseQuality(value)
+                rows[#rows + 1] = { key = key, id = kind == "id" and value or nil, detail = detail, mark = mark,
+                    name = level and ("|cff" .. A.Rules.qualityColors[level] .. title .. "|r") or title, level = level,
                     address = to and filterName or reason or "", source = to and ("(" .. reason .. ")") or "", scope = scope,
-                    group = kind == "name" and 0 or 1, sortName = (kind == "name" and value or title):lower() }
+                    group = kind == "quality" and 0 or kind == "name" and 1 or 2, sortName = (kind == "name" and value or title):lower() }
             end
         end
     end)
     self.ruleRecipientNames = recipientNames
-    -- Name rules first, since they can cover many items, then items by name.
+    -- Quality and name rules first, since they can cover many items, then items by name.
     table.sort(rows, function(a, b)
         if a.group ~= b.group then return a.group < b.group end
         if a.sortName ~= b.sortName then return a.sortName < b.sortName end
@@ -276,7 +297,13 @@ function S:RefreshRules(revealKey)
             row.scope:SetScope(data.scope)
             row.scope:SetEnabled(not A.readOnly)
             local icon = data.id and C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(data.id)
-            row.icon:SetTexture(data.id and (A.Safe(icon) and icon or "Interface\\Icons\\INV_Misc_QuestionMark") or nameIcon)
+            row.icon:SetTexture(data.id and (A.Safe(icon) and icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+                or data.level and "Interface\\Buttons\\WHITE8X8" or nameIcon)
+            -- A quality rule shows a swatch of its quality's color.
+            local hex = data.level and A.Rules.qualityColors[data.level]
+            if hex then
+                row.icon:SetVertexColor(tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255)
+            else row.icon:SetVertexColor(1, 1, 1) end
         end
     end
     self.ruleEmpty:SetShown(#rows == 0)
@@ -293,6 +320,7 @@ end
 
 -- The rule key the editor's match fields describe, if they are valid.
 function S:EditorKey()
+    if self.editKind == "quality" then return A.Rules:KeyFor({ quality = self.editQuality }, self.editScope) end
     local text = self.ruleItem:GetText()
     if self.editKind == "name" then return A.Rules:KeyFor({ text = text }, self.editScope) end
     local id = itemID(text)
@@ -321,8 +349,9 @@ function S:ToggleRuleScope(key)
     self:AlertRuleLoop(result)
 end
 
--- A loop path for items this rule can send, or nil. Name rules check the
--- matching items in the bags and the rule's own text as an item name.
+-- A loop path for items this rule can send, or nil. Name and quality rules
+-- check the matching items in the bags, and a name rule its own text as an
+-- item name.
 function S:RuleLoop(key)
     local rule, kind, value = A.Rules:Get(key)
     if not rule or not (rule.mark == "mail" or rule.to) then return end
@@ -335,7 +364,7 @@ function S:RuleLoop(key)
             if path then return path end
         end
     end
-    return A.MailRoutes:AnyLoop(nil, "|h[" .. rule.text:gsub("%*", "") .. "]|h")
+    if kind == "name" then return A.MailRoutes:AnyLoop(nil, "|h[" .. rule.text:gsub("%*", "") .. "]|h") end
 end
 
 -- Warn when a rule would send items around a loop of characters.
@@ -348,17 +377,34 @@ function S:AlertRuleLoop(key)
     return true
 end
 
+-- Show the text field for item and name rules, or the quality choices.
+function S:ShowMatchFields()
+    local quality = self.editKind == "quality"
+    if quality then self.ruleItem:ClearFocus() end
+    self.ruleItem:SetShown(not quality)
+    self.ruleQuality:SetShown(quality)
+    self.ruleGear:SetShown(quality)
+end
+
 function S:SetRuleKind(kind)
     if self.editKind == kind then return end
     local id = self.editKind == "id" and itemID(self.ruleItem:GetText())
     if id then self.typedRuleID = id end
+    local from = id or self.editItemID or self.typedRuleID
     self.editKind = kind
     self.ruleMatch:SetText(matchLabels[kind])
+    self:ShowMatchFields()
+    if kind == "quality" then
+        -- Starting from an item, offer its quality, and gear only for gear.
+        self.editQuality = suggestedQuality(from)
+        self:LoadItemRule()
+        return
+    end
     self.ruleItem.Instructions:SetText(matchHints[kind])
     -- Starting from an item, offer its name as the text to match. Switching
     -- back restores the item, fixed again when the editor opened for it.
     local text, fixed = "", false
-    if kind == "name" then text = id and itemName(id) or ""
+    if kind == "name" then text = from and itemName(from) or ""
     elseif self.editItemID then text, fixed = tostring(self.editItemID), true
     elseif self.typedRuleID then text = tostring(self.typedRuleID) end
     self.ruleItem:SetEnabled(not fixed)
@@ -381,12 +427,38 @@ function S:CreateRuleEditor()
     UI.Label(f, "Match items by", 16, -46, "GameFontHighlightSmall")
     self.ruleMatch = UI.MenuButton(f, matchLabels.id, 140, 16, -65, function(owner)
         MenuUtil.CreateContextMenu(owner, function(_, root)
-            for _, kind in ipairs({ "id", "name" }) do
+            for _, kind in ipairs({ "id", "name", "quality" }) do
                 root:CreateRadio(matchLabels[kind], function() return self.editKind == kind end, function() self:SetRuleKind(kind) end)
             end
         end)
     end)
     local item = UI.Input(f, 164, -64, 254, matchHints.id)
+    self.ruleQuality = UI.MenuButton(f, "", 150, 164, -65, function(owner)
+        local _, _, gear = A.Rules:ParseQuality(self.editQuality)
+        MenuUtil.CreateContextMenu(owner, function(_, root)
+            for _, choice in ipairs(qualityChoices) do
+                local value = A.Rules:QualityValue(choice[1], choice[2], gear)
+                root:CreateRadio(qualityText(choice[1], choice[2]), function() return self.editQuality == value end, function()
+                    self.editQuality = value
+                    self:LoadItemRule()
+                end)
+            end
+        end)
+    end)
+    self.ruleGear = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+    self.ruleGear:SetSize(25, 25)
+    self.ruleGear:SetPoint("TOPLEFT", 322, -64)
+    self.ruleGear:SetHitRectInsets(0, -70, 0, 0)
+    self.ruleGear.Text:SetText("Gear only")
+    self.ruleGear.Text:SetFontObject("GameFontHighlight")
+    self.ruleGear:SetScript("OnClick", function(button)
+        local level, better = A.Rules:ParseQuality(self.editQuality)
+        self.editQuality = A.Rules:QualityValue(level, better, button:GetChecked() == true)
+        self:LoadItemRule()
+    end)
+    UI.Tip(self.ruleGear, "Gear only", "Match only weapons and armor, including rings, necklaces, trinkets and cloaks.")
+    self.ruleQuality:Hide()
+    self.ruleGear:Hide()
     self.ruleScope = scopeButton(f, 26, function()
         self:SetRuleScope(self.editScope == "account" and "character" or "account")
     end, function() return self.editScope end)
@@ -439,7 +511,9 @@ function S:CreateRuleEditor()
     local function saveRule()
         if A.readOnly then return end
         local match
-        if self.editKind == "name" then
+        if self.editKind == "quality" then
+            match = { quality = self.editQuality }
+        elseif self.editKind == "name" then
             local text = A.Rules:Normalize(item:GetText())
             if not text then
                 self.ruleStatus:SetText("Enter part of the item name, up to " .. A.Rules.maxText .. " characters.")
@@ -486,7 +560,7 @@ function S:CreateRuleEditor()
     self.ruleRemove = UI.Button(f, "Remove rule", 106, 16, -274, function()
         local rule, kind, value, scope = A.Rules:Get(self.originalKey or self:EditorKey())
         if not rule or A.readOnly then return end
-        local match = kind == "id" and { id = value } or { text = rule.text }
+        local match = A.Rules:MatchOf(kind, value, rule)
         if A.IsFeatureEnabled("mail") then A.Store:SetRuleRecipient(match, "", scope) end
         A.Store:SetRuleMark(match, nil, scope)
         finish()
@@ -537,23 +611,29 @@ function S:OfferRuleApply(key)
     end, "New items only")
 end
 
--- Name rules show which carried items they match, so a pattern can be
--- checked before saving. ID rules show the item's name.
+-- Name and quality rules show which carried items they match, so a rule can
+-- be checked before saving. ID rules show the item's name.
 function S:RefreshRuleTarget()
-    if self.editKind ~= "name" then
+    local matches
+    if self.editKind == "quality" then
+        local key = self:EditorKey()
+        matches = function(copy) return A.Rules:Matches(key, copy.itemID, copy.link) end
+    elseif self.editKind == "name" then
+        local _, key = A.Rules:Normalize(self.ruleItem:GetText())
+        if not key then
+            self.ruleName:SetText("Matches any item whose name contains this text, ignoring case.")
+            return
+        end
+        matches = function(_, name) return A.Rules:TextMatches(key, name) end
+    else
         local id = itemID(self.ruleItem:GetText())
         self.ruleName:SetText(id and self:RuleName(id) or "")
-        return
-    end
-    local _, key = A.Rules:Normalize(self.ruleItem:GetText())
-    if not key then
-        self.ruleName:SetText("Matches any item whose name contains this text, ignoring case.")
         return
     end
     local names, seen = {}, {}
     for _, copy in pairs(A.inventory or {}) do
         local name = A.API:IsCarriedBag(copy.bag) and A.Rules:ItemName(copy.itemID, copy.link)
-        if name and not seen[name] and A.Rules:TextMatches(key, name) then
+        if name and not seen[name] and matches(copy, name) then
             seen[name] = true
             names[#names + 1] = name
         end
@@ -585,6 +665,14 @@ function S:RefreshRuleEditor()
     local hasMenu = MenuUtil and type(MenuUtil.CreateContextMenu) == "function" or false
     self.ruleMark:SetEnabled(hasMenu)
     self.ruleMatch:SetEnabled(hasMenu and not self.editingRule)
+    if self.editKind == "quality" then
+        local level, better, gear = A.Rules:ParseQuality(self.editQuality)
+        self.ruleQuality:SetText(qualityText(level, better))
+        self.ruleGear:SetChecked(gear)
+    end
+    -- A saved rule's condition is its identity, as with the item field.
+    self.ruleQuality:SetEnabled(hasMenu and not self.editingRule)
+    self.ruleGear:SetEnabled(not A.readOnly and not self.editingRule)
     self.ruleScope:SetScope(self.editScope)
     self.ruleScope:SetEnabled(not A.readOnly)
     self.ruleMarkLabel:SetText(self.editScope == "character" and ("Mark new copies on " .. characterName() .. " only")
@@ -624,13 +712,19 @@ function S:EditRule(key, suggestedMark)
     -- A new rule opened for one item can switch to its name and back.
     self.editItemID, self.typedRuleID = not rule and kind == "id" and value or nil, nil
     self.ruleMatch:SetText(matchLabels[kind])
-    self.ruleItem.Instructions:SetText(matchHints[kind])
+    self.editQuality = kind == "quality" and value or nil
+    self:ShowMatchFields()
     -- A saved rule's condition is its identity. Remove it to match differently.
-    -- A new rule for one item can still switch to matching its name.
+    -- A new rule for one item can still switch to matching its name or quality.
     self.ruleItem:SetEnabled(value == nil)
-    local text = kind == "name" and (rule and rule.text or value) or (value and tostring(value)) or ""
-    -- Reopening the same rule must discard any edits cancelled last time.
-    if self.ruleItem:GetText() == text then self:LoadItemRule() else self.ruleItem:SetText(text) end
+    if kind == "quality" then
+        self:LoadItemRule()
+    else
+        self.ruleItem.Instructions:SetText(matchHints[kind])
+        local text = kind == "name" and (rule and rule.text or value) or (value and tostring(value)) or ""
+        -- Reopening the same rule must discard any edits cancelled last time.
+        if self.ruleItem:GetText() == text then self:LoadItemRule() else self.ruleItem:SetText(text) end
+    end
     if value and not self.editMark and suggestedMark and A.IsFeatureEnabled(suggestedMark) then
         self.editMark = suggestedMark
     end

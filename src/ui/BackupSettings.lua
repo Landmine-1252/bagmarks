@@ -2,7 +2,7 @@
 local _, A = ...
 local UI, S = A.UI, A.Settings
 
-local ready = "Click Export to create a backup, or paste one here and click Import."
+local ready = "Click Export to create a backup, or paste one here and click Import or Add rules."
 
 function S:CreateBackup(panel)
     local w = self.width
@@ -24,6 +24,8 @@ function S:CreateBackup(panel)
     UI.Tip(self.backupExport, "Export", "Show your settings, item rules and mail recipients as text you can copy.")
     self.backupImport = UI.Button(panel, "Import", 140, 150, -362, function() self:ImportBackup() end)
     UI.Tip(self.backupImport, "Import", "Replace your settings, item rules and mail recipients with the backup in the box.")
+    self.backupAdd = UI.Button(panel, "Add rules", 140, 300, -362, function() self:AddBackupRules() end)
+    UI.Tip(self.backupAdd, "Add rules", "Add the backup's rules for all characters to yours, without their mail recipients. Your settings and rules stay as they are.")
     self.backupClear = UI.Button(panel, "Clear", 100, w - 100, -362, function()
         edit:SetText("")
         edit:ClearFocus()
@@ -42,7 +44,8 @@ function S:ExportBackup()
     self.backupStatus:SetText("Press Ctrl+C to copy your backup, then paste it somewhere safe, such as a text file.")
 end
 
-function S:ImportBackup()
+-- The backup in the box, or nil after showing why it can't be used now.
+function S:PastedBackup()
     if A.readOnly then return end
     self.backupText:ClearFocus()
     if A.InCombat() then
@@ -50,10 +53,51 @@ function S:ImportBackup()
         return
     end
     local backup, message = A.Backup:Read(self.backupText:GetText())
-    if not backup then
-        self.backupStatus:SetText(message)
+    if not backup then self.backupStatus:SetText(message) end
+    return backup
+end
+
+local function ruleName(self, entry)
+    local mark = " (" .. A.states[entry.rule.mark] .. ")"
+    if entry.kind == "id" then return self:RuleName(entry.value) .. mark end
+    if entry.kind == "quality" then return A.Rules:DescribeQuality(entry.value) .. mark end
+    return 'Name contains "' .. entry.rule.text .. '"' .. mark
+end
+
+-- Add another player's rules, or your own from another account, to yours.
+function S:AddBackupRules()
+    local backup = self:PastedBackup()
+    if not backup then return end
+    self.requestedRuleItems = self.requestedRuleItems or {}
+    local added, existing, recipientOnly = A.Store:NewRules(backup)
+    if #added == 0 then
+        self.backupStatus:SetText("This backup has no rules for all characters that you don't already have.")
         return
     end
+    local lines = { "Add " .. #added .. " rule(s) for all characters from this backup?", "" }
+    for i = 1, math.min(#added, 8) do lines[#lines + 1] = ruleName(self, added[i]) end
+    if #added > 8 then lines[#lines + 1] = "and " .. (#added - 8) .. " more" end
+    lines[#lines + 1] = ""
+    if existing > 0 then
+        lines[#lines + 1] = "You already have a rule for " .. existing .. " of its items, names or qualities. Yours are kept."
+    end
+    local skipped = recipientOnly > 0 and (" " .. recipientOnly .. " rule(s) that only choose a recipient are skipped.") or ""
+    lines[#lines + 1] = "Mail recipients aren't added, so Mail rules use your own mail settings." .. skipped
+    lines[#lines + 1] = "Rules for single characters and your settings don't change. New rules mark only items you pick up afterward."
+    self.backupStatus:SetText(ready)
+    UI:Confirm("Add rules from this backup?", table.concat(lines, "\n"), "Add " .. #added .. " rule(s)", function()
+        local count = A.Store:AddRules(backup)
+        if count then
+            self.backupStatus:SetText("Added " .. count .. " rule(s). Find them in Item rules.")
+        else
+            self.backupStatus:SetText("You can import a backup after combat.")
+        end
+    end)
+end
+
+function S:ImportBackup()
+    local backup = self:PastedBackup()
+    if not backup then return end
     self.backupStatus:SetText(ready)
     UI:Confirm("Import this backup?", A.Backup:Describe(backup), "Import", function()
         if A.Store:Import(backup) then
@@ -70,4 +114,5 @@ function S:RefreshBackup()
     local allowed = not A.readOnly
     self.backupExport:SetEnabled(allowed)
     self.backupImport:SetEnabled(allowed)
+    self.backupAdd:SetEnabled(allowed)
 end

@@ -18,13 +18,15 @@ end
 -- Baselines are keyed by a resumed mark, "materials", or a rule key.
 local function validBaseline(source)
     if source == "materials" or A.states[source] then return true end
-    return type(source) == "string" and (source:find("^[ac]:id:%d+$") or source:find("^[ac]:name:.")) ~= nil
+    return type(source) == "string" and (source:find("^[ac]:id:%d+$") or source:find("^[ac]:name:.")
+        or source:find("^[ac]:quality:%d%+?g?$")) ~= nil
 end
 
--- Saved rules: ids[itemID] and names[lowercase text], each with an optional
--- mark and mail address. Malformed entries are dropped.
+-- Saved rules: ids[itemID], names[lowercase text] and qualities[value] (see
+-- Rules:ParseQuality), each with an optional mark and mail address.
+-- Malformed entries are dropped.
 local function readRules(saved)
-    local rules = { ids = {}, names = {} }
+    local rules = { ids = {}, names = {}, qualities = {} }
     local function entry(rule)
         if type(rule) ~= "table" then return end
         local to = recipientName(rule.to)
@@ -41,6 +43,9 @@ local function readRules(saved)
             result.text = text
             rules.names[key] = result
         end
+    end
+    for value, rule in pairs(tableOrEmpty(saved.qualities)) do
+        if A.Rules:ParseQuality(value) then rules.qualities[value] = entry(rule) end
     end
     return rules
 end
@@ -84,7 +89,7 @@ local function readAccount(account)
             local rules = readRules(saved)
             local owner = recipientName(saved.owner)
             rules.owner = owner ~= "" and owner or nil
-            if next(rules.ids) or next(rules.names) then db.characterRules[guid] = rules end
+            if next(rules.ids) or next(rules.names) or next(rules.qualities) then db.characterRules[guid] = rules end
         end
     end
     return db
@@ -158,7 +163,7 @@ function Store:SetRecipient(value)
     A.Settings:RulesChanged()
 end
 
--- The saved rule for a match ({ id = n } or { text = s }) in a scope
+-- The saved rule for a match ({ id = n }, { text = s } or { quality = v }) in a scope
 -- ("account" by default, or "character"), created on request.
 local function ruleFor(match, scope, create)
     local rules = A.Rules:Table(scope, create)
@@ -167,6 +172,12 @@ local function ruleFor(match, scope, create)
         if not validItemID(match.id) then return end
         local rule = rules.ids[match.id]
         if not rule and create then rule = {}; rules.ids[match.id] = rule end
+        return rule
+    end
+    if match.quality ~= nil then
+        if not A.Rules:ParseQuality(match.quality) then return end
+        local rule = rules.qualities[match.quality]
+        if not rule and create then rule = {}; rules.qualities[match.quality] = rule end
         return rule
     end
     local text, key = A.Rules:Normalize(match.text)
@@ -181,7 +192,7 @@ local loading = "Your character information is still loading. Try again in a mom
 -- A character without rules keeps no entry in the account save.
 local function tidy(scope)
     local rules = scope == "character" and A.Rules:Table(scope)
-    if rules and not next(rules.ids) and not next(rules.names) then
+    if rules and not next(rules.ids) and not next(rules.names) and not next(rules.qualities) then
         A.db.characterRules[A.Rules:PlayerGUID()] = nil
     end
 end
@@ -192,6 +203,7 @@ local function dropEmptyRule(match, scope)
     local rule = ruleFor(match, scope)
     if not rule or rule.mark or rule.to then return end
     if match.id ~= nil then rules.ids[match.id] = nil
+    elseif match.quality ~= nil then rules.qualities[match.quality] = nil
     else rules.names[select(2, A.Rules:Normalize(match.text))] = nil end
     tidy(scope)
 end
@@ -223,15 +235,17 @@ function Store:MoveRule(key, scope)
     if from == scope then return true end
     local target = A.Rules:Table(scope, true)
     if not target then return false, loading end
-    local bucket = kind == "id" and "ids" or "names"
+    local bucket = A.Rules.buckets[kind]
     if target[bucket][value] then
+        local what = kind == "id" and ("item " .. value) or kind == "name" and ('"' .. rule.text .. '"')
+            or A.Rules:DescribeQuality(value):lower()
         return false, (scope == "account" and "An account rule" or "A rule for this character")
-            .. " already matches " .. (kind == "id" and ("item " .. value) or ('"' .. rule.text .. '"')) .. ". Edit or remove it first."
+            .. " already matches " .. what .. ". Edit or remove it first."
     end
     target[bucket][value] = rule
     A.Rules:Table(from)[bucket][value] = nil
     tidy(from)
-    local moved = A.Rules:KeyFor(kind == "id" and { id = value } or { text = rule.text }, scope)
+    local moved = A.Rules:KeyFor(A.Rules:MatchOf(kind, value, rule), scope)
     A.char.ruleBaselines[moved], A.char.ruleBaselines[key] = A.char.ruleBaselines[key], nil
     A.Settings:RulesChanged()
     return true, moved
@@ -378,6 +392,34 @@ function Store:Set(item, state)
     return true
 end
 
+local function bagOrder(a, b) return a.bag == b.bag and a.slot < b.slot or a.bag < b.bag end
+
+-- Scanned stacks whose active mark dimmed after a merge, in bag order. state
+-- limits them to one mark, and carried to stacks in the bags.
+function Store:ChangedStacks(state, carried)
+    local list = {}
+    for guid, item in pairs(A.inventory or {}) do
+        local mark = A.char.review[guid] and self:Get(guid)
+        if mark and (not state or mark == state) and (not carried or A.API:IsCarriedBag(item.bag)) then list[#list + 1] = item end
+    end
+    table.sort(list, bagOrder)
+    return list
+end
+
+-- Accept the merged contents of changed stacks, as reapplying each mark
+-- would. Returns how many stacks were kept, or nil during combat.
+function Store:KeepChanged(state, carried)
+    if not A.CanAct() then return end
+    self:RefreshInventory()
+    local list = self:ChangedStacks(state, carried)
+    for _, item in ipairs(list) do markStack(item, self:Get(item.guid)) end
+    if #list > 0 then
+        self:RefreshInventory()
+        A.Refresh()
+    end
+    return #list
+end
+
 -- Unmarked carried stacks whose mark this rule decides, in bag order. A
 -- stack the player marked, or one a more specific rule decides, is excluded.
 function Store:RuleCandidates(key)
@@ -394,7 +436,7 @@ function Store:RuleCandidates(key)
             end
         end
     end
-    table.sort(list, function(a, b) return a.bag == b.bag and a.slot < b.slot or a.bag < b.bag end)
+    table.sort(list, bagOrder)
     return list
 end
 
@@ -686,7 +728,7 @@ function Store:ResetSettings()
     -- Rule recipients are cleared. Rule marks stay, paused with the rest.
     A.Rules:Each(function(_, rule, kind, value, scope)
         rule.to = nil
-        if not rule.mark then A.Rules:Table(scope)[kind == "id" and "ids" or "names"][value] = nil end
+        if not rule.mark then A.Rules:Table(scope)[A.Rules.buckets[kind]][value] = nil end
     end)
     tidy("character")
     A.Settings:RulesChanged()
@@ -698,6 +740,43 @@ function Store:ResetSettings()
     A.Mail:InstallHooks()
     A.Operations:CreateButtons()
     A.Refresh()
+end
+
+-- A backup's rules for all characters that this account lacks: a list of
+-- { kind, value, rule }, then how many it already has a rule for, and how
+-- many only choose a recipient. Recipients are never added.
+function Store:NewRules(backup)
+    local added, existing, recipientOnly = {}, 0, 0
+    local rules = backup and backup.account and backup.account.rules
+    if not rules then return added, existing, recipientOnly end
+    for kind, bucket in pairs(A.Rules.buckets) do
+        for value, rule in pairs(rules[bucket]) do
+            if A.db.rules[bucket][value] then existing = existing + 1
+            elseif not rule.mark then recipientOnly = recipientOnly + 1
+            else added[#added + 1] = { kind = kind, value = value, rule = { mark = rule.mark, text = rule.text } } end
+        end
+    end
+    table.sort(added, function(a, b)
+        if a.kind ~= b.kind then return a.kind < b.kind end
+        return tostring(a.value) < tostring(b.value)
+    end)
+    return added, existing, recipientOnly
+end
+
+-- Add a backup's new rules for all characters, with their marks only.
+-- Settings, recipients and existing rules are unchanged. Returns how many
+-- rules were added, or nil when the import is not allowed now.
+function Store:AddRules(backup)
+    if A.readOnly or A.InCombat() then return end
+    local added = self:NewRules(backup)
+    for _, entry in ipairs(added) do A.db.rules[A.Rules.buckets[entry.kind]][entry.value] = entry.rule end
+    if #added > 0 then
+        -- New rules mark only items picked up from now on.
+        self:BaselineRules()
+        A.Settings:RulesChanged()
+        A.Refresh()
+    end
+    return #added
 end
 
 -- Replace the account's settings, item rules and mail recipients with a

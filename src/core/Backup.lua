@@ -171,15 +171,16 @@ function Backup:Describe(backup)
     local account, guid = backup.account, A.Rules:PlayerGUID()
     local function size(rules)
         local total = 0
-        for _ in pairs(rules.ids) do total = total + 1 end
-        for _ in pairs(rules.names) do total = total + 1 end
+        for _, bucket in pairs(A.Rules.buckets) do
+            for _ in pairs(rules[bucket]) do total = total + 1 end
+        end
         return total
     end
     local recipients, others = 0, 0
     for _ in pairs(account.mailRoutes) do recipients = recipients + 1 end
     local function addRecipients(rules)
-        for _, bucket in ipairs({ rules.ids, rules.names }) do
-            for _, rule in pairs(bucket) do if rule.to then recipients = recipients + 1 end end
+        for _, bucket in pairs(A.Rules.buckets) do
+            for _, rule in pairs(rules[bucket]) do if rule.to then recipients = recipients + 1 end end
         end
     end
     addRecipients(account.rules)

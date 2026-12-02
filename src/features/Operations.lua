@@ -86,15 +86,27 @@ function Ops:Eligible(item, state)
 end
 
 -- Once per merchant or mailbox visit, explain why changed stacks kept their
--- outgoing mark but stayed behind. Reapplying the mark is the player's review.
+-- outgoing mark but stayed behind. Keeping the mark is the player's review.
 function Ops:ReviewNotice(kind, count)
     if not count or count < 1 or self.notices[kind] then return end
     self.notices[kind] = true
     if kind == "junk" then
-        A.Print(count .. " Junk stack(s) changed since you marked them and stayed in your bags. Reapply Junk to sell them.")
+        A.Print(count .. " Junk stack(s) changed since you marked them and stayed in your bags. Choose Keep mark in a dimmed stack's menu to sell it.")
     else
-        A.Print(count .. " stack(s) marked for mail changed since you marked them and stayed in your bags. Reapply their marks to send them.")
+        A.Print(count .. " stack(s) marked for mail changed since you marked them and stayed in your bags. Choose Keep mark in a dimmed stack's menu to send it.")
     end
+end
+
+-- Offer to keep the Junk marks on changed stacks, then preview the sale again.
+local function changedJunkText(list)
+    local lines = { #list .. " Junk stack(s) changed because another stack of the same item merged into them:", "" }
+    for i = 1, math.min(#list, 8) do
+        lines[#lines + 1] = (list[i].link or ("Item " .. list[i].itemID)) .. " x" .. list[i].count
+    end
+    if #list > 8 then lines[#lines + 1] = "and " .. (#list - 8) .. " more" end
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = "Keep their Junk marks to sell them with the rest?"
+    return table.concat(lines, "\n")
 end
 
 function Ops:NewVisit(kind)
@@ -168,10 +180,17 @@ function Ops:PreviewJunk()
     self.autoSalePending = nil -- A deliberate preview takes priority over a delayed auto-sale.
     local preview, _, total, held, more = self:CollectJunk(12)
     local kept = heldSummary(held)
+    local function keepChanged()
+        if A.Store:KeepChanged("junk", true) then self:PreviewJunk() end
+    end
     if #preview == 0 then
+        local changed = held.review and A.Store:ChangedStacks("junk", true) or {}
+        if #changed > 0 then
+            A.UI:Confirm("BagMarks: Changed stacks", changedJunkText(changed), "Keep marks", keepChanged, "Not now")
+            return
+        end
         A.Print("No eligible marked junk." .. (kept ~= "" and (" Kept in your bags: " .. kept .. ".")
             or " Check bag sale exclusions, stack changes, busy items and vendor eligibility."))
-        if held.review then A.Print("Reapply Junk to a changed stack to sell it.") end
         return
     end
     local lines = { "Sell these marked stacks? (Up to 12 per batch.)", "" }
@@ -182,7 +201,7 @@ function Ops:PreviewJunk()
     lines[#lines + 1] = "Estimated total: " .. GetCoinTextureString(total)
     if more > 0 then lines[#lines + 1] = more .. " more stack(s) can sell in your next batch." end
     if kept ~= "" then lines[#lines + 1] = "Kept in your bags: " .. kept .. "." end
-    if held.review then lines[#lines + 1] = "Reapply Junk to a changed stack to sell it." end
+    if held.review then lines[#lines + 1] = "Click Keep changed to sell changed stacks too." end
     -- Context generation prevents confirming a preview at a different merchant.
     local generation = self.generation or 0
     A.UI:Confirm("BagMarks: Sell Marked Junk", table.concat(lines, "\n"), "Sell " .. #preview .. " stack(s)", function()
@@ -193,7 +212,7 @@ function Ops:PreviewJunk()
         end
         self.job = { kind = "junk", entries = preview, index = 1, completed = 0 }
         self:Step()
-    end)
+    end, nil, held.review and { "Keep changed", keepChanged } or nil)
 end
 
 -- Pick the first deliverable stack in bag order when starting a fresh letter.

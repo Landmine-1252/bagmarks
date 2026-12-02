@@ -84,8 +84,9 @@ function Diagnostics:Report(itemID)
             .. "; mailAutofill=" .. value(A.db.autoFillRecipient)
             .. "; mailAutoAttach=" .. value(A.db.autoAttachMail)
             .. "; recipientConfigured=" .. value(A.char.recipient ~= "" or next(A.db.mailRoutes) ~= nil or A.Rules:HasRecipients()),
-        "Rules: item=" .. value((A.Rules:Counts())) .. ", name=" .. value(select(2, A.Rules:Counts()))
-            .. "; character item=" .. value(select(3, A.Rules:Counts())) .. ", name=" .. value(select(4, A.Rules:Counts())),
+        "Rules: item=" .. A.Rules:Counts().account.id .. ", name=" .. A.Rules:Counts().account.name
+            .. ", quality=" .. A.Rules:Counts().account.quality .. "; character item=" .. A.Rules:Counts().character.id
+            .. ", name=" .. A.Rules:Counts().character.name .. ", quality=" .. A.Rules:Counts().character.quality,
         "Mail draft: senderKnown=" .. value(A.MailRoutes:PlayerAddress() ~= nil)
             .. ", composeVisible=" .. value(SendMailFrame and SendMailFrame:IsVisible() or false)
             .. ", waitingForSender=" .. value(A.Mail.pending and A.Mail.pending.waitingForSender or false),

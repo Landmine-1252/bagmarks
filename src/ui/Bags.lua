@@ -336,7 +336,7 @@ function Bags:Tooltip(tooltip)
             .. " (" .. count .. " stacks)", 1, .82, .3)
         tooltip:AddLine("Use your marking shortcut to choose stacks.", 1, 1, 1, true)
         if hasLocked then tooltip:AddLine("Includes a Locked stack. Clear its mark before transferring it.", 1, .72, .3, true) end
-        if review then tooltip:AddLine("A stack here changed. Reapply its mark to allow BagMarks helpers.", 1, .72, .3, true) end
+        if review then tooltip:AddLine("A stack here changed. Choose Keep mark in its menu to allow BagMarks helpers.", 1, .72, .3, true) end
         return
     end
     if state then
@@ -351,7 +351,8 @@ function Bags:Tooltip(tooltip)
         end
     end
     if A.char.review[item.guid] and (state or not A.char.marks[item.guid]) then
-        tooltip:AddLine("Stack changed. Reapply a mark to allow BagMarks helpers.", 1, .72, .3, true)
+        tooltip:AddLine(state and "Stack changed. Choose Keep mark in its menu to allow BagMarks helpers."
+            or "Stack changed. Reapply a mark to allow BagMarks helpers.", 1, .72, .3, true)
     end
 end
 

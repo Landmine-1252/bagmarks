@@ -207,14 +207,14 @@ end
 
 local markActions = {
     locked = "Lock Item", junk = "Mark as Junk", mail = "Mark for Mail", disenchant = "Mark for Disenchanting",
-    auction = "Mark for Auction House",
+    auction = "Mark for Auction House", bank = "Mark for Bank",
 }
 
 local function ruleStatus(root, item)
     local rule, key = A.Rules:Find(item.itemID, item.link, "mark")
     if rule and A.db.rememberItemTypes and A.IsFeatureEnabled(rule.mark) then
         root:CreateTitle("New copies: " .. A.states[rule.mark] .. " (" .. A.Rules:Describe(key) .. ")")
-    elseif not rule and A.char.autoMarkMaterials and A.IsFeatureEnabled("mail")
+    elseif not rule and A.Store:MarksMaterials()
         and A.MailRoutes:ShouldMarkMaterial(item.itemID, item.link) then
         root:CreateTitle("New stacks are marked Mail by your material settings.")
     end
@@ -278,7 +278,7 @@ function UI:ItemChoices(root, item)
         end
     end
     for _, state in ipairs(A.markOrder) do
-        if A.IsFeatureEnabled(state) then addChoice(markActions[state], state) end
+        if A.IsFeatureEnabled(state) and A.Store:CanMark(item, state) then addChoice(markActions[state], state) end
     end
     addChoice("Clear Mark")
 end

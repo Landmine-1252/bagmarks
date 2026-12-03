@@ -93,7 +93,7 @@ return function(M, A, test, eq, mark)
         A.SetFeatureEnabled("locked", true)
         eq(keep.held, true); eq(post.held, nil)
         local item = M.item("Item-Cycle", 0, 4)
-        for _, state in ipairs({ "locked", "junk", "disenchant", "auction", false }) do
+        for _, state in ipairs({ "locked", "junk", "disenchant", "auction", "bank", false }) do
             A.Interaction:Cycle(nil, A.API:Read(0, 4))
             eq(A.Store:Get(item.guid), state or nil)
         end

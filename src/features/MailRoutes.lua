@@ -242,20 +242,21 @@ local function materialRoute(itemID, class, subclass, routes)
     if routes.cooking and otherCookingReagents[itemID] then return "cooking" end
 end
 
--- Only an assigned material category can opt a newly acquired stack into Mail.
+-- Only an assigned material category that this character marks can opt a
+-- newly acquired stack into Mail.
 -- Rule recipients still determine where that stack goes, including holding it
 -- on this character. A nil decision waits for item data or the sender's name.
 function Routes:ShouldMarkMaterial(itemID, link)
     local routes = A.db.mailRoutes
     local configured = false
     for _, material in ipairs(self.materials) do
-        if routes[material.key] then configured = true; break end
+        if routes[material.key] and A.Store:MarksMaterial(material.key) then configured = true; break end
     end
     if not configured then return false end
     local class, subclass = itemCategory(itemID)
     if not class then return nil end
     local key = materialRoute(itemID, class, subclass, routes)
-    if not key then return false end
+    if not key or not A.Store:MarksMaterial(key) then return false end
     local ruleTo, _, pending = A.Rules:RecipientFor(itemID, link)
     if pending then return nil end
     local own = isPlayer(ruleTo or routes[key])

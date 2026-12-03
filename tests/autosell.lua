@@ -142,6 +142,42 @@ return function(M, A, test, eq, mark)
         end)
     end
 
+    test("automatic sale waits for another seller's sweep, then sells marked stacks it left", function()
+        enable()
+        local grey = M.item("Item-Grey", 0, 1, { itemID = 201, quality = 0, busy = true })
+        local taken = mark("Item-Taken", 0, 2, "junk", { itemID = 202, quality = 0, busy = true })
+        local left = mark("Item-Left", 0, 3, "junk", { itemID = 203, quality = 0, busy = true })
+        mark("Item-Marked", 0, 4, "junk", { itemID = 204 })
+        openMerchant(); M.tick(1)
+        eq(M.saleAttempts, 0, "wait while another seller's sales are in flight")
+        -- The other seller sells its grey items and releases one it skipped.
+        M.bags[0][1], M.bags[0][2], left.busy = nil, nil, nil
+        assert(grey and taken)
+        event("BAG_UPDATE_DELAYED"); M.tick(1)
+        eq(#M.sold, 2); eq(M.sold[1], "Item-Left"); eq(M.sold[2], "Item-Marked")
+        eq(A.Operations.job, nil)
+    end)
+
+    test("automatic sale gives up waiting on a stuck stack and sells the rest", function()
+        enable()
+        local stuck = M.item("Item-Stuck", 0, 1, { itemID = 201, busy = true })
+        mark("Item-Marked", 0, 2, "junk", { itemID = 202 })
+        openMerchant(); M.tick(5); eq(M.saleAttempts, 0)
+        M.tick(1); eq(#M.sold, 1); eq(M.sold[1], "Item-Marked"); eq(M.bags[0][1], stuck)
+    end)
+
+    test("automatic sale outlasts another seller holding the cursor, then says when it gives up", function()
+        enable(); mark("Item-J", 0, 1, "junk")
+        M.cursor = { item = { guid = "Item-Other", itemID = 999, count = 1 } }
+        openMerchant(); M.tick(3); eq(M.saleAttempts, 0); eq(#M.messages, 0)
+        M.cursor = nil; M.tick(1); eq(#M.sold, 1)
+        closeMerchant(); mark("Item-J2", 0, 2, "junk")
+        M.cursor = { item = { guid = "Item-Other", itemID = 999, count = 1 } }
+        openMerchant(); M.tick(6); eq(#M.sold, 1)
+        assert(M.messages[#M.messages]:find("Automatic junk sale skipped", 1, true), M.messages[#M.messages])
+        M.cursor = nil
+    end)
+
     test("manual and automatic sellers respect Blizzard backpack and bag junk exclusions", function()
         mark("Item-Backpack", 0, 1, "junk"); mark("Item-Bag", 1, 1, "junk")
         mark("Item-Allowed", 2, 1, "junk"); mark("Item-Unknown", 3, 1, "junk")
@@ -173,12 +209,13 @@ return function(M, A, test, eq, mark)
         mark("Item-NoValue", 0, 4, "junk", { itemID = 104, noValue = true })
         mark("Item-Uncached", 0, 5, "junk", { itemID = 105, uncached = true })
         mark("Item-Review", 0, 6, "junk", { itemID = 106 }); A.char.review["Item-Review"] = true
-        openMerchant(); M.tick(1); event("MERCHANT_UPDATE"); M.tick(1)
+        -- A stack locked throughout only delays the sale by the settle window.
+        openMerchant(); M.tick(6); event("MERCHANT_UPDATE"); M.tick(1)
         -- Only the actionable hold-back is explained, once per visit.
         eq(#M.sold, 0); eq(#M.messages, 1)
         assert(M.messages[1]:find("1 Junk stack(s) changed", 1, true), M.messages[1])
         eq(A.Store:Get("Item-Review"), "junk"); eq(A.char.review["Item-Review"], true)
-        closeMerchant(); openMerchant(); M.tick(1); eq(#M.messages, 2)
+        closeMerchant(); openMerchant(); M.tick(6); eq(#M.messages, 2)
     end)
 
     test("closing and reopening invalidates the previous visit's delayed sale", function()

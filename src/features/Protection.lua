@@ -164,9 +164,9 @@ function Protection:RiskyContext()
     return read(SpellIsTargeting) == true
 end
 
--- Locked marks cover every risky context. Outgoing items are reserved at vendors.
+-- Locked marks cover every risky context. Mail and Bank items are reserved at vendors.
 function Protection:GuardsMark(state)
-    return A.IsFeatureEnabled(state) and (state == "locked" or (A.IsMailMark(state) and A.merchantOpen))
+    return A.IsFeatureEnabled(state) and (state == "locked" or (A.IsReservedMark(state) and A.merchantOpen))
 end
 
 function Protection:Hold(itemGUID, state)
@@ -194,7 +194,7 @@ function Protection:SyncHolds()
     if self.syncing or self.releasing then return end
     self.syncing = true
     local enabled = A.IsEnabled() and not self.stopping
-    local risk = enabled and (hasLockedItems() or (A.merchantOpen and A.MailFeaturesEnabled())) and self:RiskyContext()
+    local risk = enabled and (hasLockedItems() or (A.merchantOpen and A.ReservedFeaturesEnabled())) and self:RiskyContext()
     self.holdsAvailable = C_Item and type(C_Item.GetItemLocation) == "function"
         and type(C_Item.DoesItemExist) == "function" and type(C_Item.IsLocked) == "function"
         and type(C_Item.LockItem) == "function" and type(C_Item.UnlockItemByGUID) == "function" or false
@@ -205,12 +205,12 @@ function Protection:SyncHolds()
         -- A Locked item can also be equipped. Its identity outlives the bag snapshot.
         for itemGUID in pairs(A.Store.lockedGUIDs) do self:Hold(itemGUID, "locked") end
     end
-    if risk and A.merchantOpen and A.MailFeaturesEnabled() and A.inventory then
+    if risk and A.merchantOpen and A.ReservedFeaturesEnabled() and A.inventory then
         -- Outgoing reservations only need current inventory, independent of how
         -- many thousands of stacks the character has already mailed or sold.
         for itemGUID in pairs(A.inventory) do
             local state = A.Store:Get(itemGUID)
-            if A.IsMailMark(state) then self:Hold(itemGUID, state) end
+            if A.IsReservedMark(state) then self:Hold(itemGUID, state) end
         end
     end
     self.syncing = false
@@ -291,7 +291,7 @@ function Protection:BaselineBuybackMark(state)
 end
 
 local function protectsAtMerchant()
-    return A.IsEnabled() and (A.IsFeatureEnabled("locked") or A.MailFeaturesEnabled())
+    return A.IsEnabled() and (A.IsFeatureEnabled("locked") or A.ReservedFeaturesEnabled())
 end
 
 function Protection:ObserveBulkSales()

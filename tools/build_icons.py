@@ -67,6 +67,16 @@ def icon(kind):
         box((1.9, 4, 14.1, 5.15), white, .5)
         for x in (6.4, 9.6):
             box((x - .55, 7.7, x + .55, 12.35), dark, .4)
+    elif kind == "Bank":  # A columned bank hall
+        draw.polygon([(int(x * SCALE), int(y * SCALE)) for x, y in ((.4, 6.4), (8, .4), (15.6, 6.4))], fill=dark)
+        draw.polygon([(int(x * SCALE), int(y * SCALE)) for x, y in ((3.1, 5.2), (8, 1.9), (12.9, 5.2))], fill=white)
+        box((1, 5.4, 15, 7.6), dark, .4)
+        box((2.1, 6.1, 13.9, 6.9), white, .2)
+        for x in (3.6, 8, 12.4):
+            box((x - 1.6, 7.2, x + 1.6, 12.8), dark, .4)
+            box((x - .7, 7.6, x + .7, 12.4), white, .2)
+        box((.6, 12.2, 15.4, 15.6), dark, .8)
+        box((1.8, 13.2, 14.2, 14.6), white, .4)
     elif kind == "Disenchant":  # Faceted shard and a detached splinter
         shard = [(4, 3), (9, .6), (12, 5), (7, 15.4), (2, 10)]
         draw.polygon([(int(x * SCALE), int(y * SCALE)) for x, y in shard], fill=white)
@@ -143,6 +153,36 @@ def themed_icon(theme, kind):
             dollar_cut(8, 8, .62)
         else:  # Letters
             strokes(*dollar_paths(), width=2.8)
+        return image.resize((32, 32), Image.Resampling.LANCZOS)
+
+    if kind == "Bank":
+        if theme == "Heraldry":  # A castle keep
+            shape((2, 15), (2, 2), (4.7, 2), (4.7, 4.5), (6.7, 4.5), (6.7, 2), (9.3, 2), (9.3, 4.5),
+                  (11.3, 4.5), (11.3, 2), (14, 2), (14, 15))
+            draw.polygon(points(((6.3, 15), (6.3, 10.5), (8, 8.8), (9.7, 10.5), (9.7, 15))), fill=ink)
+        elif theme == "Runic":  # Othala, the rune of an estate
+            strokes(((8, 1.2), (12.6, 5.8), (4.6, 13.8)), ((8, 1.2), (3.4, 5.8), (11.4, 13.8)), width=1.9)
+        elif theme == "Workshop":  # A strongbox with a dial
+            shape((1.5, 1.5), (14.5, 1.5), (14.5, 13.2), (1.5, 13.2))
+            disc((5, 4.2, 11, 10.2)); disc((7.2, 6.4, 8.8, 8), ink)
+            draw.rectangle(tuple(round(v * SCALE) for v in (2.5, 13.2, 4.5, 15)), fill=ink)
+            draw.rectangle(tuple(round(v * SCALE) for v in (11.5, 13.2, 13.5, 15)), fill=ink)
+        elif theme == "Ledger":  # A deposit arrow into a tray
+            strokes(((8, 1.5), (8, 9)), ((4.6, 5.8), (8, 9.2), (11.4, 5.8)), ((2, 10), (2, 14), (14, 14), (14, 10)), width=2)
+        elif theme == "Nautical":  # A treasure chest
+            shape((1.5, 7), (14.5, 7), (14.5, 14.5), (1.5, 14.5))
+            shape((1.5, 7), (2.5, 3), (5, 1.8), (11, 1.8), (13.5, 3), (14.5, 7))
+            draw.rectangle(tuple(round(v * SCALE) for v in (6.8, 5.8, 9.2, 9.6)), fill=ink)
+        elif theme == "Postage":  # A bank hall on a perforated stamp
+            shape((1.5, 1.5), (5, 1.5), (6, 3), (8, 1.5), (10, 3), (11, 1.5), (14.5, 1.5),
+                  (14.5, 14.5), (11, 14.5), (10, 13), (8, 14.5), (6, 13), (5, 14.5), (1.5, 14.5))
+            draw.polygon(points(((3.8, 6.8), (8, 3.8), (12.2, 6.8))), fill=ink)
+            for x in (5, 8, 11):
+                draw.rectangle(tuple(round(v * SCALE) for v in (x - .7, 7.4, x + .7, 10.8)), fill=ink)
+            draw.rectangle(tuple(round(v * SCALE) for v in (3.8, 11.3, 12.2, 12.5)), fill=ink)
+        else:  # Letters
+            stroke((3.5, 8), (9, 8), (11, 7.2), (11.8, 5.2), (11, 3.3), (9, 2.5), (3.5, 2.5), (3.5, 13.5),
+                   (9.8, 13.5), (11.9, 12.7), (12.8, 10.8), (11.8, 8.9), (9.5, 8), (3.5, 8), width=2.8)
         return image.resize((32, 32), Image.Resampling.LANCZOS)
 
     if theme == "Heraldry":
@@ -264,7 +304,7 @@ if __name__ == "__main__":
     media = ROOT / "Media"
     media.mkdir(exist_ok=True)
     color_masks(media)
-    for name in ("Lock", "Junk", "Mail", "Disenchant", "Auction"):
+    for name in ("Lock", "Junk", "Mail", "Disenchant", "Auction", "Bank"):
         icon(name).save(media / f"{name}.tga", compression=None)
         for theme in ("Heraldry", "Runic", "Workshop", "Ledger", "Nautical", "Postage", "Letters"):
             themed_icon(theme, name).save(media / f"{theme}{name}.tga", compression=None)

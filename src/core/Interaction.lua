@@ -64,7 +64,7 @@ function Interaction:Cycle(owner, item)
     local current = A.Store:Get(item.guid)
     local passed = current == nil
     for _, state in ipairs(A.markOrder) do
-        if passed and A.IsFeatureEnabled(state) then A.Store:Set(item, state); return end
+        if passed and A.IsFeatureEnabled(state) and A.Store:CanMark(item, state) then A.Store:Set(item, state); return end
         if state == current then passed = true end
     end
     A.Store:Set(item, nil)

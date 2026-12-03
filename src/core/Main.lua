@@ -242,9 +242,14 @@ function events.MAIL_SEND_INFO_UPDATE()
 end
 
 local function bankChanged(open)
+    local opening = open and not A.bankOpen
     A.bankOpen = open
+    if opening then A.Operations:NewVisit("bank") end
+    if not open then A.Operations:Cancel(nil, "bank") end
     A.Protection:SyncHolds()
+    A.Operations:CreateButtons()
     queueRefresh(true)
+    if opening then A.Operations:DepositBank(true) end
 end
 function events.BANKFRAME_OPENED() bankChanged(true) end
 function events.BANKFRAME_CLOSED() bankChanged(false) end

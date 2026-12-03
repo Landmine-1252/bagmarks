@@ -508,7 +508,7 @@ test("Ellesmere grouped clicks choose a GUID even with cycle mode enabled", func
     overlay:Fire("OnClick", "RightButton"); M.menu.checks[1].callback()
     M.menuButton(M.menu, "Lock").callback(); assert(overlay.icon:IsShown())
     overlay:Fire("OnClick", "RightButton")
-    M.menuButton(M.menu, "Backpack, slot 2 (7) - Locked").choices[6].callback()
+    M.menuButton(M.menu, "Backpack, slot 2 (7) - Locked").choices[7].callback()
     eq(overlay.icon:IsShown(), false)
     eq(A.Store:Get("Item-A"), "locked"); eq(A.Store:Get("Item-B"), nil)
 end)
@@ -661,7 +661,7 @@ test("Select all toggles eligible stacks and excludes Locked, paused and reviewe
     local picker = M.menuButton(M.menu, "Choose stacks...")
     eq(#picker.checks, 3)
     eq(M.menuButton(picker, "Backpack, slot 3 (1) - Junk (Feature off)").enabled, false)
-    eq(#M.menuButton(picker, "Backpack, slot 4 (1) - Unmarked (Needs review)").choices, 5)
+    eq(#M.menuButton(picker, "Backpack, slot 4 (1) - Unmarked (Needs review)").choices, 6)
     local all = picker.checks[1]
     all.callback(); eq(all.selected(), true)
     all.callback(); eq(all.selected(), false); eq(M.menuButton(picker, "Mark for Mail").enabled(), false)
@@ -708,7 +708,7 @@ test("context selection follows GUID instead of a stale menu slot", function()
     local overlay = A.Bags.overlays[button]
     A.Bags:Click(overlay, "RightButton")
     eq(M.menu.owner, button, "menu must survive release of the modifier")
-    eq(M.menu.choices[6].selected(), true)
+    eq(M.menu.choices[7].selected(), true)
     M.bags[0][2] = item; M.item("Item-B", 0, 1)
     M.menu.choices[1].callback()
     eq(A.Store:Get("Item-A"), "locked"); eq(A.Store:Get("Item-B"), nil)
@@ -981,7 +981,7 @@ test("each mouse button captures only its selected exact modifier chord", functi
                 end
                 M.menu = nil
                 overlay:Fire("OnClick", selected[1])
-                assert(M.menu and M.menu.choices[6].selected(), "configured click must open the menu")
+                assert(M.menu and M.menu.choices[7].selected(), "configured click must open the menu")
             end
         end
     end
@@ -1009,7 +1009,7 @@ test("cycling locks first and rotates the selected instance through all marks", 
     A.SetOption("mouseButton", "Button4"); A.SetOption("markingAction", "cycle")
     M.ctrl, M.shift = true, true; A.Bags:Refresh(); local overlay = A.Bags.overlays[button]
     M.menu = nil
-    for _, state in ipairs({ "locked", "junk", "mail", "disenchant", "auction", false }) do
+    for _, state in ipairs({ "locked", "junk", "mail", "disenchant", "auction", "bank", false }) do
         overlay:Fire("OnClick", "Button4")
         eq(A.Store:Get("Item-A"), state or nil); eq(A.Store:Get("Item-B"), nil)
         eq(item.held, nil, "mark cycling must not freeze normal item use")
@@ -1231,5 +1231,8 @@ dofile("tests/auction.lua")(M, A, test, eq, mark)
 dofile("tests/backup.lua")(M, A, test, eq, mark)
 dofile("tests/quality_rules.lua")(M, A, test, eq, mark)
 dofile("tests/keep_check.lua")(M, A, test, eq, mark)
+dofile("tests/bank.lua")(M, A, test, eq, mark)
+dofile("tests/material_rules.lua")(M, A, test, eq, mark)
+dofile("tests/priority_rules.lua")(M, A, test, eq, mark)
 
 print(string.format("%d mocked tests passed under %s. No in-game or taint testing was performed.", passed, _VERSION))

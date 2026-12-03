@@ -1,9 +1,9 @@
 -- Settings, bag menus and the Blizzard launcher all open this same window.
 local _, A = ...
 local UI = A.UI
-local S = { width = 566, tabs = {}, panels = {}, checks = {} }
+local S = { width = 654, tabs = {}, panels = {}, checks = {} }
 A.Settings = S
-local windowWidth, windowHeight = 772, 592
+local windowWidth, windowHeight = 860, 592
 
 local function generalDetail()
     if A.readOnly then return "Your saved settings belong to a newer version of BagMarks." end
@@ -25,7 +25,7 @@ local function rulesDetail()
         if A.IsFeatureEnabled("mail") then detail = detail .. "\nRecipients still apply to items you mark for mail." end
         return detail
     end
-    return "Match an item ID, part of a name or a quality. Click a rule's icon to use it on all characters or just this one."
+    return "Rules are checked from the top, and the first turned-on rule that matches an item decides. Use the arrows to reorder."
 end
 
 local function mailDetail()
@@ -80,38 +80,48 @@ local featureDetails = {
     mail = "Prepare marked stacks for the right recipient.",
     disenchant = "Set gear aside or mail it to your enchanter.",
     auction = "Keep items to sell, or mail them to your auction alt.",
+    bank = "Move marked stacks into your character bank.",
 }
 
+local featureRow = 26
+
 -- The same controls work in Blizzard Settings and the bag-side window.
+-- Returns the checks and the y offset just below them.
 local function createFeatures(parent, x, y, w)
     local checks = {}
     checks.enabled = checkbox(parent, "enabled", "Enable BagMarks", x, y, w, optionValue, A.SetOption)
     UI.Label(parent, "Item marks", x + 4, y - 42, "GameFontNormal")
     for i, state in ipairs(A.markOrder) do
-        local rowY = y - 61 - (i - 1) * 28
+        local rowY = y - 61 - (i - 1) * featureRow
         checks[state] = checkbox(parent, state, A.states[state], x, rowY, w, A.IsFeatureEnabled, A.SetFeatureEnabled)
         UI.Label(parent, featureDetails[state], x + 131, rowY - 6, "GameFontHighlightSmall")
     end
-    UI.Label(parent, "Turning off a mark pauses it and keeps your saved choices.", x + 4, y - 63 - #A.markOrder * 28, "GameFontHighlightSmall")
-    return checks
+    local noteY = y - 63 - #A.markOrder * featureRow
+    UI.Label(parent, "Turning off a mark pauses it and keeps your saved choices.", x + 4, noteY, "GameFontHighlightSmall")
+    return checks, noteY - 14
 end
 
 function S:CreateGeneral(panel)
     local w = self.width
-    self.featureChecks = createFeatures(panel, 0, 0, w)
+    local checks, bottom = createFeatures(panel, 0, 0, w)
+    self.featureChecks = checks
+    -- The automation section must end above the marking mode footer, which
+    -- starts 380 below the top of the page.
     local automation = CreateFrame("Frame", nil, panel)
-    automation:SetPoint("TOPLEFT", 0, -89 - #A.markOrder * 28)
-    automation:SetSize(w, 132)
+    automation:SetPoint("TOPLEFT", 0, bottom - 12)
+    automation:SetSize(w, 128)
     self.automation = automation
     UI.Line(automation, 0, 0, w)
-    UI.Label(automation, "Automation", 4, -14, "GameFontNormal")
-    local remember = self:Check(automation, "rememberItemTypes", "Apply saved item rules", 0, -40, w - 142)
+    UI.Label(automation, "Automation", 4, -12, "GameFontNormal")
+    local remember = self:Check(automation, "rememberItemTypes", "Apply saved item rules", 0, -30, w - 142)
     UI.Tip(remember, "Apply saved item rules", "Rules apply to all your characters or to one. Turn this off to pause their marks everywhere. Mail recipients in rules keep working.")
-    local hint = UI.Label(automation, "Choose Item rule in an item's menu to save a rule.", 26, -70, "GameFontHighlightSmall")
+    local hint = UI.Label(automation, "Choose Item rule in an item's menu to save a rule.", 26, -57, "GameFontHighlightSmall")
     hint:SetWidth(w - 34)
-    UI.Button(automation, "View item rules", 120, w - 120, -40, function() self:OpenItemRoutes() end)
-    local sell = self:Check(automation, "autoSellJunk", "Automatically sell marked junk", 0, -100, w)
+    UI.Button(automation, "View item rules", 120, w - 120, -30, function() self:OpenItemRoutes() end)
+    local sell = self:Check(automation, "autoSellJunk", "Automatically sell marked junk", 0, -76, w)
     UI.Tip(sell, "Automatically sell marked junk", "At your next merchant visit, sell eligible stacks marked Junk. Click Stop Selling to end a sale early.")
+    local deposit = self:Check(automation, "autoDepositBank", "Automatically deposit marked items in your bank", 0, -102, w)
+    UI.Tip(deposit, "Automatically deposit marked items", "When you open your bank, move stacks marked Bank into your character bank. Their marks clear once they arrive.")
 end
 
 function S:CreateMarking(panel)
@@ -168,6 +178,7 @@ end
 local previewItems = {
     { "locked", "Locked", "INV_Sword_04" }, { "junk", "Junk", "INV_Misc_Bone_01" },
     { "mail", "Mail", "INV_Fabric_Linen_01" }, { "disenchant", "Disenchant", "INV_Staff_13" }, { "auction", "AH", "INV_Misc_Coin_01" },
+    { "bank", "Bank", "INV_Misc_Bag_10" },
 }
 
 function S:CreateAppearance(panel)
@@ -182,11 +193,11 @@ function S:CreateAppearance(panel)
     self.sizeButtons, self.previewMarks = {}, {}
     for i, option in ipairs(A.IconSizes) do
         local size = option[1]
-        local button = UI.Button(preview, option[2], 98, 14 + (i - 1) * 100, -34, function() A.SetOption("iconSize", size) end)
+        local button = UI.Button(preview, option[2], 94, 14 + (i - 1) * 96, -34, function() A.SetOption("iconSize", size) end)
         self.sizeButtons[size] = button
     end
     UI.Label(preview, "Position", 14, -77, "GameFontNormal")
-    self.positionChoice = UI.MenuButton(preview, "", 198, 116, -71, function(owner)
+    self.positionChoice = UI.MenuButton(preview, "", 186, 116, -71, function(owner)
         MenuUtil.CreateContextMenu(owner, function(_, root)
             for _, option in ipairs(A.IconPositions) do
                 local position = option[1]
@@ -197,7 +208,7 @@ function S:CreateAppearance(panel)
     end)
     UI.Tip(self.positionChoice, "Position", "Choose the corner, or the center, where small and medium marks appear on an item.")
     for i, item in ipairs(previewItems) do
-        local frame = UI.Panel(preview, 314 + (i - 1) * 50, -14, 38, 38, "field")
+        local frame = UI.Panel(preview, 308 + (i - 1) * 43, -14, 38, 38, "field")
         local artwork = frame:CreateTexture(nil, "ARTWORK")
         artwork:SetTexture("Interface\\Icons\\" .. item[3])
         artwork:SetPoint("TOPLEFT", 1, -1)
@@ -419,7 +430,12 @@ function S:Refresh()
     if self.selectedTab == "General" then
         for _, check in pairs(self.featureChecks) do paintCheck(check) end
         self.automation:SetShown(rules)
-        self.checks.autoSellJunk:SetShown(A.IsFeatureEnabled("junk"))
+        local sell, deposit = self.checks.autoSellJunk, self.checks.autoDepositBank
+        sell:SetShown(A.IsFeatureEnabled("junk"))
+        deposit:SetShown(A.IsFeatureEnabled("bank"))
+        -- Without Junk, the deposit option takes the sell option's row.
+        deposit:ClearAllPoints()
+        deposit:SetPoint("TOPLEFT", 0, sell:IsShown() and -102 or -76)
         self:RefreshMode()
     elseif self.selectedTab == "Marking" then
         self:RefreshMarking()
@@ -447,8 +463,9 @@ function S:RegisterCategory()
         if not self.nativeChecks then
             UI.Label(panel, "BagMarks", 20, -20, "GameFontNormalLarge")
             self.nativeHint = UI.Label(panel, "", 20, -53)
-            self.nativeChecks = createFeatures(panel, 16, -92, 490)
-            UI.Button(panel, "Open BagMarks settings", 196, 20, -316, function()
+            local checks, bottom = createFeatures(panel, 16, -92, 490)
+            self.nativeChecks = checks
+            UI.Button(panel, "Open BagMarks settings", 196, 20, bottom - 8, function()
                 self:Create()
                 self.frame:Show()
                 self.frame:Raise()

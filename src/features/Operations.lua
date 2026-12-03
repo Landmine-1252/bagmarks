@@ -10,6 +10,10 @@ A.Operations = Ops
 -- the server gets longer to answer before the queue gives up.
 local blockedWait, confirmWait, inFlightWait = 2, 2, 6
 
+-- Seconds an automatic sale waits as a merchant opens for another seller's
+-- sweep to settle. Its in-flight sales lock stacks, possibly marked ones.
+local settleWait = 5
+
 -- Client refusals of the request each queue sends. Repairs, spells, loot and
 -- other addons raise unrelated errors at the same NPC. Those must not stop a
 -- queue; its own confirmation and timeout still catch any other failure.
@@ -18,15 +22,16 @@ local refusals = {
         "ERR_VENDOR_TOO_FAR", "ERR_TOO_MUCH_GOLD" },
     mail = { "ERR_MAIL_BOUND_ITEM", "ERR_MAIL_CONJURED_ITEM", "ERR_MAIL_QUEST_ITEM", "ERR_MAIL_BAG",
         "ERR_MAIL_WRAPPED_COD", "ERR_MAIL_LIMITED_DURATION_ITEM" },
+    bank = { "ERR_BANK_FULL", "ERR_BAG_FULL" },
 }
 
 -- Why a marked stack stays in the bags, in the order previews list them.
 Ops.holdReasons = {
     review = "changed since marked", excluded = "in a bag excluded from junk sales", busy = "busy",
     quest = "quest items", refundable = "refundable", unknown = "with unavailable quest or refund status",
-    value = "without a sell price", bound = "bound or of unknown binding",
+    value = "without a sell price", bound = "bound or of unknown binding", unbankable = "not allowed in your bank",
 }
-local holdOrder = { "review", "excluded", "busy", "quest", "refundable", "unknown", "value", "bound" }
+local holdOrder = { "review", "excluded", "busy", "quest", "refundable", "unknown", "value", "bound", "unbankable" }
 
 local function carriedItems()
     -- Reconcile before collecting or revalidating a batch. The usual scan
@@ -61,7 +66,11 @@ function Ops:Blocker(item, state)
         if item.busy then return "busy" end
         return "mark"
     end
-    if state == "junk" then
+    if state == "bank" then
+        -- Anything the character bank accepts may go there, bound or not.
+        if A.API:BankAllows(item) == false then return "unbankable" end
+        return
+    elseif state == "junk" then
         if not A.API:BagAllowsJunkSale(item.bag) then return "excluded" end
     elseif not A.IsMailMark(state) then return "mark"
     elseif not A.API:HasMailableBinding(item) then return "bound" end
@@ -92,6 +101,8 @@ function Ops:ReviewNotice(kind, count)
     self.notices[kind] = true
     if kind == "junk" then
         A.Print(count .. " Junk stack(s) changed since you marked them and stayed in your bags. Choose Keep mark in a dimmed stack's menu to sell it.")
+    elseif kind == "bank" then
+        A.Print(count .. " Bank stack(s) changed since you marked them and stayed in your bags. Choose Keep mark in a dimmed stack's menu to deposit it.")
     else
         A.Print(count .. " stack(s) marked for mail changed since you marked them and stayed in your bags. Choose Keep mark in a dimmed stack's menu to send it.")
     end
@@ -140,13 +151,23 @@ end
 
 function Ops:CancelAutomatic(kind)
     if kind == "junk" then self.autoSalePending = nil
+    elseif kind == "bank" then self.autoDepositPending = nil
     elseif A.Mail.pending then A.Mail.pending.attach = nil end
     if self.job and self.job.kind == kind and self.job.automatic then self:Cancel(nil, kind) end
 end
 
+-- Another seller is mid-sweep while a carried stack is locked by something other
+-- than a BagMarks hold. Collecting then would skip the marked stacks it locked.
+local function competingSale()
+    for guid, item in pairs(A.inventory or {}) do
+        if item.busy and not A.Protection.held[guid] and A.API:IsCarriedBag(item.bag) then return true end
+    end
+    return false
+end
+
 function Ops:AutoSellJunk()
     if not A.CanAct() or not A.IsFeatureEnabled("junk") or not A.db.autoSellJunk or self.job or self.autoSalePending then return end
-    local ticket = { deadline = GetTime() + .2 + blockedWait }
+    local ticket = { deadline = GetTime() + .2 + settleWait }
     self.autoSalePending = ticket
     -- Merchant frame setup and initial inventory events may follow MERCHANT_SHOW.
     -- A cancelled visit can never reuse this callback at a different merchant.
@@ -154,17 +175,25 @@ function Ops:AutoSellJunk()
         if self.autoSalePending ~= ticket then return end
         self.autoSalePending = nil
         if not A.db.autoSellJunk or self.job or (A.UI.confirm and A.UI.confirm:IsShown()) then return end
+        local waiting = GetTime() < ticket.deadline
+        local function retry()
+            self.autoSalePending = ticket
+            C_Timer.After(.2, start)
+        end
         local ready, transient = A.API:MerchantReady()
         if not ready then
             -- Another seller or the player can briefly hold an item as the
             -- merchant opens. Retry this visit's start for a short time only.
-            if transient and GetTime() < ticket.deadline then
-                self.autoSalePending = ticket
-                C_Timer.After(.2, start)
+            if transient and waiting then retry()
+            elseif transient then
+                A.Print("Automatic junk sale skipped: your cursor or a spell stayed busy. Click Sell Marked Junk to sell.")
             end
             return
         end
         local entries, _, _, held = self:CollectJunk()
+        -- Let another seller finish first. A stack it locked but did not sell
+        -- is still marked and sells here once the sweep settles.
+        if waiting and competingSale() then retry(); return end
         self:ReviewNotice("junk", held.review)
         if #entries == 0 then return end
         self.job = { kind = "junk", automatic = true, entries = entries, index = 1, completed = 0 }
@@ -213,6 +242,71 @@ function Ops:PreviewJunk()
         self.job = { kind = "junk", entries = preview, index = 1, completed = 0 }
         self:Step()
     end, nil, held.review and { "Keep changed", keepChanged } or nil)
+end
+
+-- Carried stacks marked Bank that can go to the character bank now, in bag
+-- order, and how many stay behind for each reason.
+function Ops:CollectBank()
+    local entries, held = {}, {}
+    if not A.CanAct() or not A.IsFeatureEnabled("bank") then return entries, held end
+    for _, item in ipairs(ordered(carriedItems())) do
+        if A.Store:Get(item.guid) == "bank" then
+            local blocker = self:Blocker(item, "bank")
+            if blocker then held[blocker] = (held[blocker] or 0) + 1
+            else
+                entries[#entries + 1] = { guid = item.guid, count = item.count, itemID = item.itemID,
+                    state = "bank", link = item.link }
+            end
+        end
+    end
+    return entries, held
+end
+
+-- Start a deposit of every eligible Bank stack. Only a deliberate request
+-- explains why nothing could go.
+function Ops:StartDeposit(automatic)
+    self.autoDepositPending = nil
+    local entries, held = self:CollectBank()
+    self:ReviewNotice("bank", held.review)
+    if #entries == 0 then
+        local kept = heldSummary(held)
+        if not automatic and kept ~= "" then
+            A.Print("No marked stacks can go to your bank now. Kept in your bags: " .. kept .. ".")
+        end
+        return
+    end
+    self.job = { kind = "bank", automatic = automatic, entries = entries, index = 1, completed = 0 }
+    self:Step()
+end
+
+-- Move every eligible Bank stack into the character bank. The automatic
+-- start waits a moment for the bank frame, once per visit.
+function Ops:DepositBank(automatic)
+    if not A.IsFeatureEnabled("bank") or self.job then return end
+    if not automatic then
+        if not A.API:BankReady() then A.Print("Open your bank with an empty cursor, outside combat."); return end
+        self:StartDeposit(false)
+        return
+    end
+    if not A.CanAct() or not A.db.autoDepositBank or self.autoDepositPending then return end
+    local ticket = { deadline = GetTime() + .2 + blockedWait }
+    self.autoDepositPending = ticket
+    -- A closed bank or a later visit can never reuse this callback.
+    local function start()
+        if self.autoDepositPending ~= ticket then return end
+        self.autoDepositPending = nil
+        if not A.db.autoDepositBank or self.job then return end
+        local ready, transient = A.API:BankReady()
+        if not ready then
+            if transient and GetTime() < ticket.deadline then
+                self.autoDepositPending = ticket
+                C_Timer.After(.2, start)
+            end
+            return
+        end
+        self:StartDeposit(true)
+    end
+    C_Timer.After(.2, start)
 end
 
 -- Pick the first deliverable stack in bag order when starting a fresh letter.
@@ -287,13 +381,14 @@ function Ops:Cancel(message, kind)
     local job = self.job
     local active = job and (not kind or job.kind == kind)
     if active then self.job = nil end
-    if kind ~= "mail" then
+    if not kind or kind == "junk" then
         self.autoSalePending = nil
         -- A sale confirmation from a previous visit must never sell at this merchant.
         self.generation = (self.generation or 0) + 1
         A.UI:CloseConfirmation()
     end
-    if kind ~= "junk" and A.Mail.pending then A.Mail.pending.attach = nil end
+    if (not kind or kind == "mail") and A.Mail.pending then A.Mail.pending.attach = nil end
+    if not kind or kind == "bank" then self.autoDepositPending = nil end
     self:RefreshButtons()
     if active and message then
         -- Kept for /bm debug. Messages are generic and never name a recipient.
@@ -311,7 +406,8 @@ function Ops:ClientError(errorType, message)
     for _, name in ipairs(refusals[job.kind] or {}) do
         local text = _G[name]
         if type(text) == "string" and text == message then
-            self:Cancel("The client refused the " .. (job.kind == "junk" and "sale" or "attachment")
+            local request = job.kind == "junk" and "sale" or job.kind == "bank" and "deposit" or "attachment"
+            self:Cancel("The client refused the " .. request
                 .. " (" .. message:gsub("[%s%.]+$", "") .. "). Remaining markings were kept.")
             return
         end
@@ -328,6 +424,9 @@ function Ops:Finish()
     if job.kind == "mail" then
         A.Mail.batchComplete = not job.entries[1].oneOff
         A.Print(job.completed .. " stack(s) attached for " .. A.MailRoutes:DisplayName(job.recipient) .. ". Review the draft, then click Send.")
+    elseif job.kind == "bank" then
+        local skipped = job.skipped and (" Skipped " .. job.skipped .. " moved or busy stack(s).") or ""
+        A.Print(job.completed .. " marked stack(s) moved to your bank." .. skipped)
     else
         local skipped = job.skipped and (" Skipped " .. job.skipped .. " moved or busy stack(s).") or ""
         local remaining = ""
@@ -360,6 +459,10 @@ local function jobReady(job)
     if job.kind == "mail" then
         return A.Mail:Available() and A.API:MailReady() and draftMatches(job)
     end
+    if job.kind == "bank" then
+        if not A.IsFeatureEnabled("bank") or (job.automatic and not A.db.autoDepositBank) then return false end
+        return A.API:BankReady()
+    end
     if not A.IsFeatureEnabled("junk") or (job.automatic and not A.db.autoSellJunk) then return false end
     return A.API:MerchantReady()
 end
@@ -382,10 +485,10 @@ local function attachStack(job, item, entry)
     return ok
 end
 
--- Recheck a briefly blocked junk step. No request is sent while waiting, and
--- a block that outlasts the wait stops the queue as before.
+-- Recheck a briefly blocked sale or deposit step. No request is sent while
+-- waiting, and a block that outlasts the wait stops the queue as before.
 function Ops:Wait(job)
-    if job.kind ~= "junk" then return false end
+    if job.kind == "mail" then return false end
     job.blockedSince = job.blockedSince or GetTime()
     if GetTime() - job.blockedSince >= blockedWait then return false end
     self:RefreshButtons()
@@ -412,9 +515,14 @@ function Ops:Step()
     if not entry then self:Finish(); return end
     local items = carriedItems()
     local item = items[entry.guid]
-    -- Another seller can claim a captured stack while the previous sale settles.
-    -- Skip its GUID. Never use a replacement at the captured bag slot.
-    while job.kind == "junk" and A.Store:Get(entry.guid) == "junk" and (not item or item.busy) do
+    -- Another seller can claim a captured stack while the previous sale settles,
+    -- and the player can bank or remark one during a deposit. Skip its GUID.
+    -- Never use a replacement at the captured bag slot.
+    local function skipped()
+        if job.kind == "junk" then return A.Store:Get(entry.guid) == "junk" and (not item or item.busy) end
+        return job.kind == "bank" and (not item or item.busy or A.Store:Get(entry.guid) ~= "bank")
+    end
+    while skipped() do
         job.skipped = (job.skipped or 0) + 1
         job.index = job.index + 1
         entry = job.entries[job.index]
@@ -437,12 +545,15 @@ function Ops:Step()
     local ok
     if job.kind == "junk" then
         ok = pcall(C_Container.UseContainerItem, item.bag, item.slot)
+    elseif job.kind == "bank" then
+        ok = pcall(C_Container.UseContainerItem, item.bag, item.slot, nil, Enum.BankType.Character)
     else
         ok = attachStack(job, item, entry)
     end
     if self.job ~= job then self:RefreshButtons(); return end
     if not ok then
         local message = job.kind == "mail" and "Attachment stopped. Check the draft and your cursor before trying again."
+            or job.kind == "bank" and "The client refused the deposit. Remaining markings were kept."
             or "The client refused the sale. Remaining markings were kept."
         self:Cancel(message)
         return
@@ -476,7 +587,8 @@ function Ops:Poll()
     if not ready and not transient then
         self:Cancel("Operation stopped. Remaining markings were kept."); return
     end
-    local items, scope = A.API:Scan(false)
+    -- A deposit is confirmed by the stack arriving in the character bank.
+    local items, scope = A.API:Scan(job.kind == "bank")
     local current = items[job.pending.guid]
     local complete
     if job.kind == "mail" then
@@ -496,11 +608,13 @@ function Ops:Poll()
             A.Mail:QueueDraftUpdate()
         end
     else
-        complete = stackLeftBags(job, items, scope)
+        -- A deposit can also merge the whole stack into a bank stack.
+        complete = (job.kind == "bank" and current ~= nil and A.API:CharacterBankBags()[current.bag])
+            or stackLeftBags(job, items, scope)
         if complete and CursorHasItem() then
             local cursorGUID = A.Protection:CursorGUID()
             if cursorGUID == job.pending.guid then
-                self:Cancel("Sale stopped. The stack being sold is on your cursor.")
+                self:Cancel((job.kind == "bank" and "Deposit" or "Sale") .. " stopped. The stack is on your cursor.")
                 return
             end
             -- An unreadable cursor could still be holding the pending stack.
@@ -510,7 +624,8 @@ function Ops:Poll()
     if complete then
         -- Attached Mail keeps its mark until the letter is sent: removing an
         -- attachment or a failed send must not lose it. A confirmed sale is final.
-        if job.kind == "junk" then A.Store:Forget(job.pending.guid) end
+        -- A banked stack is ready to take out again without its mark.
+        if job.kind ~= "mail" then A.Store:Forget(job.pending.guid) end
         job.completed = job.completed + 1
         job.pending = nil
         job.index = job.index + 1
@@ -538,9 +653,16 @@ function Ops:RefreshButtons()
         self.mailButton:SetShown(show)
         self.mailButton:SetEnabled(show and not self.job and not A.Mail:SendPending() and (setup or A.API:MailReady()) and true or false)
     end
+    if self.bankButton then
+        local automatic = self.job and self.job.kind == "bank" and self.job.automatic
+        self.bankButton:SetText(automatic and "Stop Depositing" or "Deposit Marked Items")
+        local show = A.IsEnabled() and A.IsFeatureEnabled("bank") and A.bankOpen == true
+        self.bankButton:SetShown(show)
+        self.bankButton:SetEnabled(show and (automatic or (not self.job and A.API:BankReady())) and true or false)
+    end
     if self.nativeJunkGuard then
         local block = false
-        if A.CanAct() and A.merchantOpen and (A.IsFeatureEnabled("locked") or A.MailFeaturesEnabled()) and MerchantSellAllJunkButton:IsVisible() then
+        if A.CanAct() and A.merchantOpen and (A.IsFeatureEnabled("locked") or A.ReservedFeaturesEnabled()) and MerchantSellAllJunkButton:IsVisible() then
             local carried = {}
             for _, id in ipairs(A.API:BagIDs(false)) do carried[id] = true end
             for guid, item in pairs(A.inventory or {}) do
@@ -583,7 +705,17 @@ function Ops:CreateButtons()
             return "Attach marked stacks for the recipient. On a new letter, type a name to send unassigned Mail stacks there once."
         end)
     end
-    if MerchantSellAllJunkButton and not self.nativeJunkGuard and (A.IsFeatureEnabled("locked") or A.MailFeaturesEnabled()) then
+    if BankFrame and not self.bankButton and A.IsFeatureEnabled("bank") then
+        self.bankButton = A.UI.Button(BankFrame, "Deposit Marked Items", 160, 0, 0, function()
+            if self.job and self.job.kind == "bank" and self.job.automatic then
+                self:Cancel("Deposit stopped. Remaining markings were kept.")
+            else self:DepositBank() end
+        end)
+        self.bankButton:ClearAllPoints()
+        self.bankButton:SetPoint("TOPLEFT", BankFrame, "BOTTOMLEFT", 14, -3)
+        A.UI.Tip(self.bankButton, "Deposit Marked Items", "Move stacks marked Bank from your bags to your character bank. Their marks clear once they arrive, so you can take them out freely.")
+    end
+    if MerchantSellAllJunkButton and not self.nativeJunkGuard and (A.IsFeatureEnabled("locked") or A.ReservedFeaturesEnabled()) then
         -- This separate button intercepts clicks only while our guard is shown.
         -- It does not replace Blizzard's handler or veto other addons' sales.
         local guard = CreateFrame("Button", nil, UIParent)
@@ -595,7 +727,7 @@ function Ops:CreateButtons()
         guard:SetScript("OnClick", function()
             A.Print("Sell All Junk includes a protected item. Review its BagMarks mark before selling.")
         end)
-        A.UI.Tip(guard, "Protected item", "Sell All Junk includes an item you marked to keep or mail. Review its mark before selling.")
+        A.UI.Tip(guard, "Protected item", "Sell All Junk includes an item you marked to keep, mail or bank. Review its mark before selling.")
         MerchantSellAllJunkButton:HookScript("OnHide", function() guard:Hide() end)
         self.nativeJunkGuard = guard
     end

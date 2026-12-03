@@ -61,6 +61,7 @@ local function ruleName(self, entry)
     local mark = " (" .. A.states[entry.rule.mark] .. ")"
     if entry.kind == "id" then return self:RuleName(entry.value) .. mark end
     if entry.kind == "quality" then return A.Rules:DescribeQuality(entry.value) .. mark end
+    if entry.kind == "category" then return A.Rules:Category(entry.value).label .. mark end
     return 'Name contains "' .. entry.rule.text .. '"' .. mark
 end
 

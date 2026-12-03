@@ -1,15 +1,18 @@
--- Shared item rules: match an item ID, text in the item's name or a quality,
--- then mark new copies, choose where marked Mail goes, or both. Editing one
+-- Shared item rules: match an item ID, text in the item's name, a kind of
+-- crafting material or a quality, then mark new copies, choose where marked Mail goes, or both. Editing one
 -- action must preserve the other.
 local _, A = ...
 local S, UI = A.Settings, A.UI
 local pageSize = 7
 local markChoices = { { false, "No automatic mark" }, { "locked", "Locked" }, { "mail", "Mail" }, { "junk", "Junk" },
-    { "disenchant", "Disenchant" }, { "auction", "Auction House" } }
+    { "disenchant", "Disenchant" }, { "auction", "Auction House" }, { "bank", "Bank" } }
 local markFilters = { { "all", "All future marks" }, { "locked", "Locked" }, { "mail", "Mail" }, { "junk", "Junk" },
-    { "disenchant", "Disenchant" }, { "auction", "Auction House" }, { "none", "No automatic mark" } }
+    { "disenchant", "Disenchant" }, { "auction", "Auction House" }, { "bank", "Bank" }, { "none", "No automatic mark" },
+    { "off", "Turned off rules" } }
 local recipientFilters = { { "all", "All mail recipients" }, { "custom", "Rule recipient" }, { "category", "Use mail settings" } }
-local matchLabels = { id = "Item ID", name = "Name contains", quality = "Quality" }
+local matchLabels = { id = "Item ID", name = "Name contains", category = "Crafting material", quality = "Quality" }
+local matchKinds = { "id", "name", "category", "quality" }
+local destinationLabels = { name = "Name rule", category = "Material rule", quality = "Quality rule" }
 -- Quality conditions offered in the editor: { level, or better }.
 local qualityChoices = { { 0 }, { 1 }, { 2 }, { 2, true }, { 3 }, { 3, true }, { 4 }, { 4, true }, { 5 } }
 local matchHints = { id = "Enter an item ID or paste an item link", name = "Part of the item name. * matches any text" }
@@ -25,7 +28,7 @@ end
 
 local function scopeTip(scope)
     if scope == "character" then
-        return "Only " .. characterName() .. ". Its rules come before account rules.\nClick to share this rule with all your characters."
+        return "Only " .. characterName() .. ". It keeps its place in the list.\nClick to share this rule with all your characters."
     end
     return "All your characters.\nClick to keep this rule for " .. characterName() .. " only."
 end
@@ -34,6 +37,25 @@ local function loopText(path)
     local names = {}
     for i, address in ipairs(path) do names[i] = A.MailRoutes:DisplayName(address) end
     return table.concat(names, " > ")
+end
+
+-- A small arrow button that moves a rule up or down the priority list.
+local function arrowButton(parent, texture, x, y, onClick, tip)
+    local button = CreateFrame("Button", nil, parent)
+    button:SetSize(22, 18)
+    button:SetPoint("TOPLEFT", x, y)
+    button.icon = button:CreateTexture(nil, "ARTWORK")
+    button.icon:SetAllPoints(button)
+    button.icon:SetTexture(texture)
+    button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    button:SetScript("OnClick", onClick)
+    UI.Tip(button, tip, "Rules are checked from the top. The first turned-on rule that matches an item decides.")
+    function button:SetUsable(usable)
+        self:SetEnabled(usable)
+        self.icon:SetDesaturated(not usable)
+        self.icon:SetAlpha(usable and 1 or .35)
+    end
+    return button
 end
 
 -- A small icon button that shows a rule's scope and switches it when clicked.
@@ -66,6 +88,12 @@ end
 local function qualityText(level, better)
     local text = A.Rules.qualities[level] .. (better and " or better" or "")
     return "|cff" .. A.Rules.qualityColors[level] .. text .. "|r"
+end
+
+-- The material category an item suggests: its own, or all materials.
+local function suggestedCategory(id)
+    local category = A.Rules:Category(id and A.Rules:ItemCategory(id))
+    return category and category.key or "materials"
 end
 
 -- The quality condition an item suggests: its own quality, gear only for gear.
@@ -161,30 +189,49 @@ function S:CreateRuleList(panel)
         self.rulePage = 1
         if search:GetText() ~= "" then search:SetText("") else self:RefreshRules() end
     end)
-    UI.Label(panel, "Match", 12, -83, "GameFontHighlightSmall")
-    UI.Label(panel, "New copies", 262, -83, "GameFontHighlightSmall")
-    self.ruleAddressHeading = UI.Label(panel, "When mailed", 363, -83, "GameFontHighlightSmall")
+    UI.Label(panel, "#", 18, -83, "GameFontHighlightSmall")
+    UI.Label(panel, "On", 33, -83, "GameFontHighlightSmall")
+    UI.Label(panel, "Match", 98, -83, "GameFontHighlightSmall")
+    UI.Label(panel, "New copies", 332, -83, "GameFontHighlightSmall")
+    self.ruleAddressHeading = UI.Label(panel, "When mailed", 432, -83, "GameFontHighlightSmall")
+    UI.Label(panel, "Order", w - 38, -83, "GameFontHighlightSmall")
     for i = 1, pageSize do
         local row = UI.ListButton(panel, "", w, 0, -103 - (i - 1) * 44, function(owner) self:EditRule(owner.key) end)
         row:SetHeight(42)
+        row.number = UI.Label(row, "", 2, -14, "GameFontHighlightSmall")
+        row.number:SetWidth(24)
+        row.number:SetJustifyH("RIGHT")
+        row.enabled = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+        row.enabled:SetSize(25, 25)
+        row.enabled:SetPoint("TOPLEFT", 30, -8)
+        row.enabled:SetScript("OnClick", function(button)
+            A.Store:SetRuleEnabled(row.key, button:GetChecked() == true)
+            self:RefreshRules()
+            A.Mail:QueueDraftUpdate()
+        end)
+        UI.Tip(row.enabled, "Turn rule on or off", "A rule that is off stays in the list but doesn't mark items or choose a recipient.")
         row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetPoint("TOPLEFT", 9, -6)
+        row.icon:SetPoint("TOPLEFT", 60, -6)
         row.icon:SetSize(30, 30)
-        row.item = UI.Label(row, "", 49, -6)
-        row.item:SetSize(176, 16)
+        row.item = UI.Label(row, "", 98, -6)
+        row.item:SetSize(196, 16)
         row.item:SetWordWrap(false)
-        row.id = UI.Label(row, "", 49, -23, "GameFontHighlightSmall")
-        row.mark = UI.Label(row, "", 262, -14, "GameFontHighlightSmall")
-        row.address = UI.Label(row, "", 363, -6)
-        row.source = UI.Label(row, "", 363, -23, "GameFontHighlightSmall")
+        row.id = UI.Label(row, "", 98, -23, "GameFontHighlightSmall")
+        row.mark = UI.Label(row, "", 332, -14, "GameFontHighlightSmall")
+        row.mark:SetSize(96, 16)
+        row.mark:SetWordWrap(false)
+        row.address = UI.Label(row, "", 432, -6)
+        row.source = UI.Label(row, "", 432, -23, "GameFontHighlightSmall")
         row.scope = scopeButton(row, 22, function() self:ToggleRuleScope(row.key) end, function() return row.scope.scope end)
-        row.scope:SetPoint("TOPLEFT", 232, -10)
+        row.scope:SetPoint("TOPLEFT", 300, -10)
         for _, label in ipairs({ row.address, row.source }) do
-            label:SetSize(w - 413, 16)
+            label:SetSize(w - 470, 16)
             label:SetWordWrap(false)
         end
-        local edit = UI.Label(row, "Edit", w - 40, -14, "GameFontHighlightSmall")
-        edit:SetTextColor(unpack(UI.colors.accent))
+        row.up = arrowButton(row, "Interface\\ChatFrame\\UI-ChatIcon-ScrollUp-Up", w - 30, -2,
+            function() self:MoveRule(row.key, -1) end, "Move up")
+        row.down = arrowButton(row, "Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up", w - 30, -22,
+            function() self:MoveRule(row.key, 1) end, "Move down")
         UI.Tip(row, "Edit rule", function()
             local value = row.item:GetText() .. "\nNew copies   " .. row.mark:GetText()
             if not A.MailFeaturesEnabled() then return value end
@@ -204,9 +251,9 @@ function S:CreateRuleList(panel)
     self.nextRules = UI.Button(panel, "Next", 78, w - 78, -424, function() self.rulePage = self.rulePage + 1; self:RefreshRules() end)
 end
 
--- Where a rule's marked Mail goes. An item rule resolves fully; name and
--- quality rules can only name their own recipient, since categories depend
--- on each item.
+-- Where a rule's marked Mail goes. An item rule resolves fully; name,
+-- material and quality rules can only name their own recipient, since mail
+-- categories depend on each item.
 local function ruleDestination(key, rule, kind, value)
     local state = rule.mark
     if kind == "id" then
@@ -216,7 +263,7 @@ local function ruleDestination(key, rule, kind, value)
     elseif A.MailRoutes.specialists[state] then
         if A.IsFeatureEnabled(state) then return A.MailRoutes:Resolve(nil, state) end
     elseif A.IsFeatureEnabled("mail") then
-        if rule.to then return A.MailRoutes:Deliverable(rule.to, kind == "name" and "Name rule" or "Quality rule") end
+        if rule.to then return A.MailRoutes:Deliverable(rule.to, destinationLabels[kind]) end
         return nil, "Use mail settings"
     end
 end
@@ -229,9 +276,12 @@ function S:RefreshRules(revealKey)
     local markFilter, recipientFilter = self.markFilter.value, mail and self.recipientFilter.value or "all"
     local filtered = markFilter ~= "all" or recipientFilter ~= "all"
     local rows, recipientNames, total = {}, {}, 0
-    A.Rules:Each(function(key, rule, kind, value, scope)
+    local ordered = A.Rules:Ordered()
+    self.ruleTotal = #ordered
+    for position, entry in ipairs(ordered) do
+        local key, rule, kind, value, scope = entry.key, entry.rule, entry.kind, entry.value, entry.scope
         -- A recipient-only rule has nothing to show while Mail is off.
-        if not rule.mark and not A.IsFeatureEnabled("mail") then return end
+        if rule.mark or A.IsFeatureEnabled("mail") then
         total = total + 1
         local state = rule.mark
         local filterKind = not A.MailRoutes.specialists[state] and rule.to and "custom" or "category"
@@ -241,31 +291,29 @@ function S:RefreshRules(revealKey)
         local nameKey = filterName:lower()
         if filterName ~= "" then recipientNames[nameKey] = filterName end
         local recipientMatches = recipientFilter == "all" or recipientFilter == filterKind or recipientFilter == "name:" .. nameKey
-        if (markFilter == "all" or markFilter == (state or "none")) and recipientMatches then
+        local markMatches = markFilter == "all" or markFilter == (state or "none") or (markFilter == "off" and rule.off)
+        if markMatches and recipientMatches then
             local title = kind == "id" and self:RuleName(value) or A.Rules:Describe(key)
-            local detail = kind == "id" and ("ID " .. value) or kind == "quality" and "Item quality" or "Any matching item"
+            local detail = kind == "id" and ("ID " .. value) or kind == "quality" and "Item quality"
+                or kind == "category" and "Crafting material" or "Any matching item"
             local mark = A.states[state] or "None"
             if state and not A.IsFeatureEnabled(state) then mark = mark .. " (off)" end
             local where = scope == "character" and "this character" or "all characters account"
             local searchable = title .. " " .. (kind == "id" and value or "") .. " " .. mark .. " " .. filterName
-                .. " " .. (reason or "") .. " " .. where
+                .. " " .. (reason or "") .. " " .. where .. (rule.off and " turned off" or "")
             if search == "" or searchable:lower():find(search, 1, true) then
                 local level = kind == "quality" and A.Rules:ParseQuality(value)
                 rows[#rows + 1] = { key = key, id = kind == "id" and value or nil, detail = detail, mark = mark,
                     name = level and ("|cff" .. A.Rules.qualityColors[level] .. title .. "|r") or title, level = level,
+                    category = kind == "category" and value or nil,
                     address = to and filterName or reason or "", source = to and ("(" .. reason .. ")") or "", scope = scope,
-                    group = kind == "quality" and 0 or kind == "name" and 1 or 2, sortName = (kind == "name" and value or title):lower() }
+                    position = position, off = rule.off == true }
             end
         end
-    end)
+        end
+    end
     self.ruleRecipientNames = recipientNames
-    -- Quality and name rules first, since they can cover many items, then items by name.
-    table.sort(rows, function(a, b)
-        if a.group ~= b.group then return a.group < b.group end
-        if a.sortName ~= b.sortName then return a.sortName < b.sortName end
-        if (a.id or 0) ~= (b.id or 0) then return (a.id or 0) < (b.id or 0) end
-        return a.scope < b.scope
-    end)
+    -- Rows stay in priority order, the order rules are checked in.
     if revealKey then
         local position
         for i, row in ipairs(rows) do
@@ -296,9 +344,20 @@ function S:RefreshRules(revealKey)
             row.source:SetTextColor(unpack(row.loop and warning or UI.colors.muted))
             row.scope:SetScope(data.scope)
             row.scope:SetEnabled(not A.readOnly)
+            row.number:SetText(data.position)
+            row.enabled:SetChecked(not data.off)
+            row.enabled:SetEnabled(not A.readOnly)
+            row.up:SetUsable(not A.readOnly and data.position > 1)
+            row.down:SetUsable(not A.readOnly and data.position < self.ruleTotal)
+            -- A turned-off rule stays listed, dimmed.
+            local color = data.off and { .5, .5, .5 } or { 1, 1, 1 }
+            row.item:SetTextColor(unpack(color))
+            row.mark:SetTextColor(unpack(color))
+            row.address:SetTextColor(unpack(color))
+            row.icon:SetAlpha(data.off and .4 or 1)
             local icon = data.id and C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(data.id)
             row.icon:SetTexture(data.id and (A.Safe(icon) and icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-                or data.level and "Interface\\Buttons\\WHITE8X8" or nameIcon)
+                or data.level and "Interface\\Buttons\\WHITE8X8" or data.category and A.Rules:Category(data.category).icon or nameIcon)
             -- A quality rule shows a swatch of its quality's color.
             local hex = data.level and A.Rules.qualityColors[data.level]
             if hex then
@@ -321,6 +380,7 @@ end
 -- The rule key the editor's match fields describe, if they are valid.
 function S:EditorKey()
     if self.editKind == "quality" then return A.Rules:KeyFor({ quality = self.editQuality }, self.editScope) end
+    if self.editKind == "category" then return A.Rules:KeyFor({ category = self.editCategory }, self.editScope) end
     local text = self.ruleItem:GetText()
     if self.editKind == "name" then return A.Rules:KeyFor({ text = text }, self.editScope) end
     local id = itemID(text)
@@ -333,6 +393,13 @@ function S:SetRuleScope(scope)
     self.editScope = scope
     self.ruleScope:SetScope(scope)
     if not self.originalKey and A.Rules:Get(self:EditorKey()) then self:LoadItemRule() else self:RefreshRuleEditor() end
+end
+
+-- Move a listed rule up (-1) or down (1) the priority list and keep it in view.
+function S:MoveRule(key, offset)
+    if not A.Store:MoveRulePriority(key, offset) then return end
+    self:RefreshRules(key)
+    A.Mail:QueueDraftUpdate()
 end
 
 -- Switch a listed rule between all characters and this one.
@@ -349,7 +416,7 @@ function S:ToggleRuleScope(key)
     self:AlertRuleLoop(result)
 end
 
--- A loop path for items this rule can send, or nil. Name and quality rules
+-- A loop path for items this rule can send, or nil. Name, material and quality rules
 -- check the matching items in the bags, and a name rule its own text as an
 -- item name.
 function S:RuleLoop(key)
@@ -377,11 +444,12 @@ function S:AlertRuleLoop(key)
     return true
 end
 
--- Show the text field for item and name rules, or the quality choices.
+-- Show the text field for item and name rules, or the material or quality choices.
 function S:ShowMatchFields()
-    local quality = self.editKind == "quality"
-    if quality then self.ruleItem:ClearFocus() end
-    self.ruleItem:SetShown(not quality)
+    local quality, category = self.editKind == "quality", self.editKind == "category"
+    if quality or category then self.ruleItem:ClearFocus() end
+    self.ruleItem:SetShown(not quality and not category)
+    self.ruleCategory:SetShown(category)
     self.ruleQuality:SetShown(quality)
     self.ruleGear:SetShown(quality)
 end
@@ -397,6 +465,12 @@ function S:SetRuleKind(kind)
     if kind == "quality" then
         -- Starting from an item, offer its quality, and gear only for gear.
         self.editQuality = suggestedQuality(from)
+        self:LoadItemRule()
+        return
+    end
+    if kind == "category" then
+        -- Starting from a crafting material, offer its kind.
+        self.editCategory = suggestedCategory(from)
         self:LoadItemRule()
         return
     end
@@ -427,7 +501,7 @@ function S:CreateRuleEditor()
     UI.Label(f, "Match items by", 16, -46, "GameFontHighlightSmall")
     self.ruleMatch = UI.MenuButton(f, matchLabels.id, 140, 16, -65, function(owner)
         MenuUtil.CreateContextMenu(owner, function(_, root)
-            for _, kind in ipairs({ "id", "name", "quality" }) do
+            for _, kind in ipairs(matchKinds) do
                 root:CreateRadio(matchLabels[kind], function() return self.editKind == kind end, function() self:SetRuleKind(kind) end)
             end
         end)
@@ -445,6 +519,19 @@ function S:CreateRuleEditor()
             end
         end)
     end)
+    self.ruleCategory = UI.MenuButton(f, "", 200, 164, -65, function(owner)
+        MenuUtil.CreateContextMenu(owner, function(_, root)
+            for _, category in ipairs(A.Rules.categories) do
+                local key = category.key
+                root:CreateRadio(category.label, function() return self.editCategory == key end, function()
+                    self.editCategory = key
+                    self:LoadItemRule()
+                end)
+            end
+        end)
+    end)
+    UI.Tip(self.ruleCategory, "Crafting material", "Trade goods of this kind, as the auction house groups them. A new rule for one kind starts above a rule for all crafting materials.")
+    self.ruleCategory:Hide()
     self.ruleGear = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
     self.ruleGear:SetSize(25, 25)
     self.ruleGear:SetPoint("TOPLEFT", 322, -64)
@@ -513,6 +600,8 @@ function S:CreateRuleEditor()
         local match
         if self.editKind == "quality" then
             match = { quality = self.editQuality }
+        elseif self.editKind == "category" then
+            match = { category = self.editCategory }
         elseif self.editKind == "name" then
             local text = A.Rules:Normalize(item:GetText())
             if not text then
@@ -611,11 +700,11 @@ function S:OfferRuleApply(key)
     end, "New items only")
 end
 
--- Name and quality rules show which carried items they match, so a rule can
--- be checked before saving. ID rules show the item's name.
+-- Name, material and quality rules show which carried items they match, so
+-- a rule can be checked before saving. ID rules show the item's name.
 function S:RefreshRuleTarget()
     local matches
-    if self.editKind == "quality" then
+    if self.editKind == "quality" or self.editKind == "category" then
         local key = self:EditorKey()
         matches = function(copy) return A.Rules:Matches(key, copy.itemID, copy.link) end
     elseif self.editKind == "name" then
@@ -670,8 +759,10 @@ function S:RefreshRuleEditor()
         self.ruleQuality:SetText(qualityText(level, better))
         self.ruleGear:SetChecked(gear)
     end
+    if self.editKind == "category" then self.ruleCategory:SetText(A.Rules:Category(self.editCategory).label) end
     -- A saved rule's condition is its identity, as with the item field.
     self.ruleQuality:SetEnabled(hasMenu and not self.editingRule)
+    self.ruleCategory:SetEnabled(hasMenu and not self.editingRule)
     self.ruleGear:SetEnabled(not A.readOnly and not self.editingRule)
     self.ruleScope:SetScope(self.editScope)
     self.ruleScope:SetEnabled(not A.readOnly)
@@ -694,7 +785,7 @@ function S:LoadItemRule()
     self.editMark = rule and rule.mark
     self.ruleRecipient:SetText(A.MailRoutes:DisplayName(rule and rule.to))
     self:RefreshRuleTarget()
-    self.ruleStatus:SetText("")
+    self.ruleStatus:SetText(rule and rule.off and "This rule is turned off. Check its box in the list to turn it on." or "")
     self:RefreshRuleEditor()
 end
 
@@ -713,11 +804,12 @@ function S:EditRule(key, suggestedMark)
     self.editItemID, self.typedRuleID = not rule and kind == "id" and value or nil, nil
     self.ruleMatch:SetText(matchLabels[kind])
     self.editQuality = kind == "quality" and value or nil
+    self.editCategory = kind == "category" and value or nil
     self:ShowMatchFields()
     -- A saved rule's condition is its identity. Remove it to match differently.
-    -- A new rule for one item can still switch to matching its name or quality.
+    -- A new rule for one item can still switch to matching its name, material or quality.
     self.ruleItem:SetEnabled(value == nil)
-    if kind == "quality" then
+    if kind == "quality" or kind == "category" then
         self:LoadItemRule()
     else
         self.ruleItem.Instructions:SetText(matchHints[kind])

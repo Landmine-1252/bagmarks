@@ -1,5 +1,16 @@
 # BagMarks Changelog
 
+## 1.7.5 - Bank mark and material rules
+
+- New **Bank** mark. Opening your bank moves stacks marked Bank into your character bank, and **Deposit Marked Items** on the bank window does it on request. A stack's mark clears once it arrives, so you can take it out later without it going straight back, even with a Bank rule for the item. Turn off **General → Automatically deposit marked items** to deposit only on request. Stacks the bank won't accept, and stacks that changed since you marked them, stay in your bags. At merchants, Bank stacks are reserved like Mail stacks. Every icon theme has a Bank icon, and Letters shows a teal **B**.
+- Item rules can match a kind of crafting material. In the rule editor, choose **Match items by → Crafting material** and pick **Herbs**, **Ore, bars and stone**, **Cloth**, **Leather and hides**, **Cooking**, **Elemental**, **Enchanting**, **Engineering parts**, **Other trade goods**, or **All crafting materials**. Kinds follow the item's trade goods type, as on the auction house. For example, **Herbs → Bank** sends every herb you gather to your bank, and **Ore, bars and stone → Mail** to your blacksmith. A material rule can choose a mail recipient too.
+- Starting a rule from a crafting material and switching to Crafting material suggests its kind. **Check an item** shows an item's kind of material.
+- Item rules now run in priority order, like firewall rules. The list is numbered, and the first turned-on rule that matches an item decides its mark, and separately its recipient. Move a rule with the arrows on its row. Rules for all characters and for one character share the list, so a character rule no longer always comes first. A new rule starts above the first broader rule: item, then name, material and quality rules, the narrower first. Your existing rules keep their current precedence.
+- Each rule has an on/off checkbox. A turned-off rule stays in the list, dimmed, and doesn't mark items or choose a recipient. **Turned off rules** in the filter shows them.
+- Each crafting material in **Mail** now has its own **Mark new** checkbox, replacing the single **Mark new materials for Mail** switch. For example, check Cloth to mark new silk and mageweave for your tailor while herbs stay unmarked. If you had the old switch on, every material starts checked.
+- The settings window is wider, to fit the rule list's new columns.
+- Automatic junk selling waits up to 5 seconds for another addon's junk sale to finish, then sells your marked Junk. Before, BagMarks could skip the visit without a word when another addon sold junk as the merchant opened. If a held cursor or spell keeps it from starting, BagMarks now says so in chat.
+
 ## 1.7.0 - Rules by quality
 
 - Item rules can match an item's quality. In the rule editor, choose **Match items by → Quality**, pick a quality such as **Epic or better**, and check **Gear only** to match just weapons and armor, including rings, necklaces, trinkets and cloaks. For example, **Epic or better gear → Locked** protects every epic piece you loot, and **Poor items → Junk** marks grey items to sell. A quality rule can choose a mail recipient too.

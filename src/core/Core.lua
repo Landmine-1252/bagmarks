@@ -5,8 +5,8 @@ A.name = addonName
 A.version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version") or "unknown"
 -- SavedVariables format version, independent of the addon release number.
 A.schema = 11
-A.states = { locked = "Locked", junk = "Junk", mail = "Mail", disenchant = "Disenchant", auction = "Auction House" }
-A.markOrder = { "locked", "junk", "mail", "disenchant", "auction" }
+A.states = { locked = "Locked", junk = "Junk", mail = "Mail", disenchant = "Disenchant", auction = "Auction House", bank = "Bank" }
+A.markOrder = { "locked", "junk", "mail", "disenchant", "auction", "bank" }
 
 -- Marks that reserve a stack for another character. Disenchant and Auction
 -- House go only to their specialist recipient, or stay in the bags.
@@ -14,12 +14,18 @@ function A.IsMailMark(state)
     return state == "mail" or state == "disenchant" or state == "auction"
 end
 
+-- Marks that keep a stack for a later destination. Merchants must not sell
+-- them: Mail marks go to another character and Bank marks to this one's bank.
+function A.IsReservedMark(state)
+    return A.IsMailMark(state) or state == "bank"
+end
+
 -- Store.lua fills missing/invalid options from these values and keeps valid
 -- saved choices, including shortcuts selected before a default changed.
 A.defaults = {
     enabled = true, minimap = true, tooltips = true, overlays = true, iconSize = "corner",
     iconPosition = "TOPRIGHT", modifier = "CTRL-SHIFT", mouseButton = "RightButton", markingAction = "menu",
-    autoFillRecipient = true, autoAttachMail = true, autoSellJunk = false, theme = "Colorful", angle = 220,
+    autoFillRecipient = true, autoAttachMail = true, autoSellJunk = false, autoDepositBank = true, theme = "Colorful", angle = 220,
     rememberItemTypes = true, -- Only explicitly saved item rules apply.
 }
 A.mode = false -- Intentionally session-only, to avoid surprising right clicks after login.
@@ -47,6 +53,10 @@ end
 
 function A.MailFeaturesEnabled()
     return A.IsFeatureEnabled("mail") or A.IsFeatureEnabled("disenchant") or A.IsFeatureEnabled("auction")
+end
+
+function A.ReservedFeaturesEnabled()
+    return A.MailFeaturesEnabled() or A.IsFeatureEnabled("bank")
 end
 
 function A.AnyFeatureEnabled()
@@ -100,8 +110,8 @@ function A.SetFeatureEnabled(state, enabled)
     if enabled then
         if A.merchantOpen and state ~= "junk" then A.Protection:BaselineBuybackMark(state) end
         resumeFeatures(state)
-    elseif state == "junk" then
-        A.Operations:Cancel(nil, "junk")
+    elseif state == "junk" or state == "bank" then
+        A.Operations:Cancel(nil, state)
     elseif A.IsMailMark(state) then
         A.Mail:Pause(state)
     end
@@ -126,6 +136,7 @@ function A.SetOption(key, value)
     end
     if key == "autoSellJunk" and not value then A.Operations:CancelAutomatic("junk") end
     if key == "autoAttachMail" and not value then A.Operations:CancelAutomatic("mail") end
+    if key == "autoDepositBank" and not value then A.Operations:CancelAutomatic("bank") end
     if key == "autoFillRecipient" or key == "recipient" then A.Mail:QueueDraftUpdate() end
     A.Refresh()
 end

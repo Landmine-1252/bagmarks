@@ -53,6 +53,8 @@ function S:RuleCheckLines(id, link)
         facts[#facts + 1] = "|cff" .. Rules.qualityColors[quality] .. Rules.qualities[quality] .. "|r"
     end
     if Rules:IsGear(id) then facts[#facts + 1] = "gear" end
+    local category = Rules:Category(Rules:ItemCategory(id))
+    if category then facts[#facts + 1] = category.label:lower() end
     local lines = { name .. "  (" .. table.concat(facts, ", ") .. ")", "" }
     local rule, key, pending = Rules:Find(id, link, "mark")
     self.checkKey = key
@@ -64,13 +66,13 @@ function S:RuleCheckLines(id, link)
         elseif not A.IsFeatureEnabled(rule.mark) then status = " " .. A.states[rule.mark] .. " is turned off in General." end
         lines[#lines + 1] = "New copies: " .. A.states[rule.mark] .. ", from " .. Rules:Label(key) .. "." .. status
     else
-        local material = A.char.autoMarkMaterials and A.IsFeatureEnabled("mail") and A.MailRoutes:ShouldMarkMaterial(id, link)
+        local material = A.Store:MarksMaterials() and A.MailRoutes:ShouldMarkMaterial(id, link)
         lines[#lines + 1] = material and "New copies: Mail, from your material settings." or "New copies: no rule marks this item."
     end
     local others = {}
     Rules:Each(function(otherKey, other)
         if other.mark and otherKey ~= key and Rules:Matches(otherKey, id, link) then
-            others[#others + 1] = Rules:Label(otherKey) .. " (" .. A.states[other.mark] .. ")"
+            others[#others + 1] = Rules:Label(otherKey) .. " (" .. A.states[other.mark] .. (other.off and ", turned off" or "") .. ")"
         end
     end)
     if #others > 0 then
@@ -79,7 +81,7 @@ function S:RuleCheckLines(id, link)
         for i = 1, math.min(#others, othersShown) do shown[i] = others[i] end
         local more = #others > othersShown and (" and " .. (#others - othersShown) .. " more") or ""
         lines[#lines + 1] = (rule and "Also matches, but doesn't decide: " or "Also matches: ") .. table.concat(shown, ", ") .. more .. "."
-        lines[#lines + 1] = "Rules for this character come first. Then an item rule beats a name rule, a name rule beats a quality rule, and the narrower name or quality wins."
+        lines[#lines + 1] = "Rules are checked from the top of the list. The first turned-on rule that matches decides."
     end
     if A.IsFeatureEnabled("mail") then
         lines[#lines + 1] = ""

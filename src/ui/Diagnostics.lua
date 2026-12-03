@@ -33,6 +33,15 @@ local function metadata(location)
 end
 
 -- The latest sale or attachment queue result. It holds no recipient name.
+-- This character's materials marked for Mail, such as "cloth,herbs", or "none".
+local function materialList()
+    local keys = {}
+    for _, material in ipairs(A.MailRoutes.materials) do
+        if A.Store:MarksMaterial(material.key) then keys[#keys + 1] = material.key end
+    end
+    return #keys > 0 and table.concat(keys, ",") or "none"
+end
+
 local function lastQueue()
     local last = A.Operations.lastResult
     if not last then return "none" end
@@ -63,7 +72,7 @@ function Diagnostics:Report(itemID)
         "Enabled=" .. value(A.IsEnabled()) .. "; readOnly=" .. value(A.readOnly) .. "; itemAPI=" .. value(A.API.available),
         "Features: Locked=" .. value(A.IsFeatureEnabled("locked")) .. ", Junk=" .. value(A.IsFeatureEnabled("junk"))
             .. ", Mail=" .. value(A.IsFeatureEnabled("mail")) .. ", Disenchant=" .. value(A.IsFeatureEnabled("disenchant"))
-            .. ", AuctionHouse=" .. value(A.IsFeatureEnabled("auction")),
+            .. ", AuctionHouse=" .. value(A.IsFeatureEnabled("auction")) .. ", Bank=" .. value(A.IsFeatureEnabled("bank")),
         "MarkingMode=" .. value(A.mode) .. "; gestureActive=" .. value(read(A.Interaction.Active, A.Interaction)),
         "Controls=" .. A.Interaction:Hint(),
         "Theme=" .. value(A.db.theme) .. "; markSize=" .. value(A.MarkSize()) .. "; position=" .. value(A.db.iconPosition)
@@ -80,13 +89,15 @@ function Diagnostics:Report(itemID)
         "CursorProtection: pending=" .. value(A.Protection.cursorCheck ~= nil)
             .. ", checks=" .. value(A.Protection.cursorChecks or 0) .. ", returns=" .. value(A.Protection.cursorReturns or 0),
         "AutoSell=" .. value(A.db.autoSellJunk) .. "; rememberItemTypes=" .. value(A.db.rememberItemTypes)
-            .. "; autoMarkMaterials=" .. value(A.char.autoMarkMaterials)
+            .. "; materialMarks=" .. materialList()
             .. "; mailAutofill=" .. value(A.db.autoFillRecipient)
             .. "; mailAutoAttach=" .. value(A.db.autoAttachMail)
             .. "; recipientConfigured=" .. value(A.char.recipient ~= "" or next(A.db.mailRoutes) ~= nil or A.Rules:HasRecipients()),
         "Rules: item=" .. A.Rules:Counts().account.id .. ", name=" .. A.Rules:Counts().account.name
+            .. ", material=" .. A.Rules:Counts().account.category
             .. ", quality=" .. A.Rules:Counts().account.quality .. "; character item=" .. A.Rules:Counts().character.id
-            .. ", name=" .. A.Rules:Counts().character.name .. ", quality=" .. A.Rules:Counts().character.quality,
+            .. ", name=" .. A.Rules:Counts().character.name .. ", material=" .. A.Rules:Counts().character.category
+            .. ", quality=" .. A.Rules:Counts().character.quality,
         "Mail draft: senderKnown=" .. value(A.MailRoutes:PlayerAddress() ~= nil)
             .. ", composeVisible=" .. value(SendMailFrame and SendMailFrame:IsVisible() or false)
             .. ", waitingForSender=" .. value(A.Mail.pending and A.Mail.pending.waitingForSender or false),
@@ -135,6 +146,7 @@ function Diagnostics:Report(itemID)
         if release then reason = "Unlock requested; the client has not confirmed the item is free."
         elseif not A.IsEnabled() or (saved and not state) then reason = "BagMarks actions for this item are paused."
         elseif A.IsMailMark(state) and A.merchantOpen then reason = "Merchant protection reserves this stack for mailing."
+        elseif state == "bank" and A.merchantOpen then reason = "Merchant protection reserves this stack for your bank."
         elseif state ~= "locked" then reason = owned and "Owned hold awaiting release." or "This mark permits ordinary item use."
         elseif A.Protection.syncing then reason = "Protection synchronization is active."
         elseif A.mailOpen and mailbox == false then reason = "Stale mailbox flag is blocking reusable use."
@@ -147,7 +159,7 @@ function Diagnostics:Report(itemID)
         lines[#lines + 1] = "Item " .. item.itemID .. "; bag=" .. item.bag .. "; slot=" .. item.slot
             .. "; mark=" .. label .. "; review=" .. value(A.char.review[item.guid] == true)
         lines[#lines + 1] = "  " .. reason
-        if state == "junk" or A.IsMailMark(state) then lines[#lines + 1] = "  Helper: " .. helperStatus(item, state) end
+        if state == "junk" or A.IsReservedMark(state) then lines[#lines + 1] = "  Helper: " .. helperStatus(item, state) end
         lines[#lines + 1] = "  reusable: slot=" .. value(slotReusable) .. ", lookup=" .. value(lookupReusable)
             .. "; held: native=" .. value(nativeHeld) .. ", owned=" .. value(owned) .. "; busy=" .. value(item.busy)
         lines[#lines + 1] = "  Lookup data: " .. metadata(matches and lookup or nil)

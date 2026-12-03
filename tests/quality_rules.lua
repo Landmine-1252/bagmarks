@@ -65,8 +65,9 @@ return function(M, A, test, eq)
         eq(A.Store:Get(green.guid), "disenchant"); eq(A.Store:Get(rareCloth.guid), "auction")
         eq(A.Store:Get(blade.guid), "junk", "a name rule outranks quality rules")
         eq(A.Store:Get(exact.guid), "mail", "an item rule outranks everything")
-        -- This character's rules come first, even a broad quality rule.
-        rule("1+", "junk", "character")
+        -- A broad rule moved to the top of the list decides first.
+        local broad = rule("1+", "junk", "character")
+        while A.Store:MoveRulePriority(broad, -1) do end
         local later = item("Item-Later", 6, 4, 2); bagsChanged()
         eq(A.Store:Get(later.guid), "junk")
     end)

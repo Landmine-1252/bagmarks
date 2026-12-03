@@ -39,9 +39,11 @@ return function(M, A, test, eq, mark)
         A.Store:SetMailRoute("cloth", "Tailor"); A.Store:SetMailRoute("metal", "Smith")
         local old = M.item("Item-KeptLinen", 0, 1, { itemID = 2589, class = 7, subclass = 5 })
         A.Settings.frame:Show(); A.Settings:SelectTab("Mail")
-        local check = A.Settings.markMaterials
-        eq(check:GetChecked(), false); check:SetChecked(true); check:Fire("OnClick")
-        eq(A.char.autoMarkMaterials, true); eq(A.Store:Get(old.guid), nil)
+        for _, key in ipairs({ "cloth", "metal" }) do
+            local check = A.Settings.materialChecks[key]
+            eq(check:GetChecked(), false); check:SetChecked(true); check:Fire("OnClick")
+        end
+        eq(A.Store:MarksMaterial("cloth"), true); eq(A.Store:MarksMaterial("herbs"), false); eq(A.Store:Get(old.guid), nil)
         A.Settings.frame:Hide()
         local linen = M.item("Item-NewLinen", 0, 2, { itemID = 2589, class = 7, subclass = 5 })
         local ore = M.item("Item-NewOre", 0, 3, { itemID = 2770, class = 7, subclass = 7 })
@@ -53,9 +55,9 @@ return function(M, A, test, eq, mark)
         openDraft(); eq(SendMailNameEditBox:GetText(), "Tailor"); eq(M.attachments[1], linen)
         clickSend(); success(); eq(SendMailNameEditBox:GetText(), "Smith"); eq(M.attachments[1], ore)
         eq(M.bags[0][1], old)
-        A.Store:Initialize(); eq(A.char.autoMarkMaterials, true)
+        A.Store:Initialize(); eq(A.Store:MarksMaterial("cloth"), true); eq(A.Store:MarksMaterial("metal"), true)
         BagMarksCharDB = nil; A.Store:Initialize()
-        eq(A.char.autoMarkMaterials, false); eq(A.db.mailRoutes.cloth, "Tailor-Realm")
+        eq(A.Store:MarksMaterials(), false); eq(A.db.mailRoutes.cloth, "Tailor-Realm")
     end)
 
     test("a typed one-time recipient can receive unassigned Mail without setting up a route", function()

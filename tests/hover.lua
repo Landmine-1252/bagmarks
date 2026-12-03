@@ -15,7 +15,7 @@ return function(M, A, test, eq, mark)
     test("hover shortcut locks first and cycles all marks without marking mode", function()
         M.item("Item-A", 0, 1); M.item("Item-Copy", 0, 2)
         local button = hover()
-        for _, state in ipairs({ "locked", "junk", "mail", "disenchant", "auction", false }) do
+        for _, state in ipairs({ "locked", "junk", "mail", "disenchant", "auction", "bank", false }) do
             BagMarks_CycleHoveredItem()
             eq(A.Store:Get("Item-A"), state or nil)
             eq(A.Store:Get("Item-Copy"), nil)
@@ -212,6 +212,8 @@ return function(M, A, test, eq, mark)
         -- Locked rules keep the rule list and its switch available.
         eq(s.tabs["Item rules"]:IsVisible(), true)
         eq(s.checks.rememberItemTypes:IsVisible(), true)
+        toggle(s.nativeChecks.bank, false)
+        eq(s.checks.autoDepositBank:IsVisible(), false)
         toggle(s.nativeChecks.locked, false)
         eq(s.modeButton:IsEnabled(), false)
         eq(s.tabs["Item rules"]:IsVisible(), false)
@@ -220,7 +222,29 @@ return function(M, A, test, eq, mark)
         eq(s.checks.autoSellJunk:IsVisible(), true)
         eq(s.tabs["Item rules"]:IsVisible(), true)
         eq(s.tabs.Mail:IsVisible(), false)
+        toggle(s.nativeChecks.bank, true)
+        eq(s.checks.autoDepositBank:IsVisible(), true)
         M.category.panel:Hide()
+    end)
+
+    test("the General page keeps every automation option above the marking mode footer", function()
+        local s = A.Settings
+        s:Create(); s.frame:Show(); s:SelectTab("General"); s:Refresh()
+        local function y(frame) local point = { frame:GetPoint() }; return point[#point] end
+        -- Page offsets from the window top: the footer's top edge and each check's bottom edge.
+        local page, footer = y(s.panels.General), y(s.modeFooter)
+        local top = page + y(s.automation)
+        for _, key in ipairs({ "rememberItemTypes", "autoSellJunk", "autoDepositBank" }) do
+            local check = s.checks[key]
+            assert(top + y(check) - check:GetHeight() > footer, key .. " overlaps the footer")
+        end
+        assert(top - s.automation:GetHeight() >= footer)
+        -- Without Junk, the deposit option moves up into the sell option's row.
+        A.SetFeatureEnabled("junk", false); s:Refresh()
+        eq(y(s.checks.autoDepositBank), y(s.checks.autoSellJunk))
+        A.SetFeatureEnabled("junk", true); s:Refresh()
+        assert(y(s.checks.autoDepositBank) < y(s.checks.autoSellJunk))
+        s.frame:Hide()
     end)
 
     test("mark menus filter disabled features and reject stale actions", function()
@@ -233,11 +257,12 @@ return function(M, A, test, eq, mark)
         previous.choices[2].callback()
         eq(A.Store:Get(stack.guid), "locked")
         A.UI:ItemMenu(button, A.API:Read(0, 1))
-        eq(#M.menu.choices, 4)
+        eq(#M.menu.choices, 5)
         eq(M.menu.choices[1].text, "Lock Item")
         eq(M.menu.choices[2].text, "Mark for Disenchanting")
         eq(M.menu.choices[3].text, "Mark for Auction House")
-        eq(M.menu.choices[4].text, "Clear Mark")
+        eq(M.menu.choices[4].text, "Mark for Bank")
+        eq(M.menu.choices[5].text, "Clear Mark")
         eq(#M.menu.children, 1)
         eq(M.menu.children[1].text, "Item rule...")
         M.menu.children[1].callback()

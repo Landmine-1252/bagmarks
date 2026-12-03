@@ -82,7 +82,7 @@ return function(M, A, test, eq, mark)
         holdCursor(); openMerchant(); M.tick(1); eq(#M.sold, 0)
         ClearCursor(); M.tick(1); eq(#M.sold, 2)
         -- A hold that outlasts the short start window leaves the visit alone.
-        closeMerchant(); junk(2); holdCursor(); openMerchant(); M.tick(5)
+        closeMerchant(); junk(2); holdCursor(); openMerchant(); M.tick(6)
         ClearCursor(); M.tick(3); eq(#M.sold, 2); eq(A.Operations.job, nil)
     end)
 

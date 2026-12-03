@@ -262,6 +262,40 @@ function API:MerchantReady()
     return true
 end
 
+-- With the bank open, UseContainerItem and a bank type deposit a carried stack
+-- there, as a right click does. Anywhere else it would use or equip the item,
+-- so every other interaction window must be closed.
+function API:BankReady()
+    if not (A.CanAct() and A.bankOpen and BankFrame and BankFrame:IsShown() and Enum and Enum.BankType
+        and C_Bank and type(C_Bank.CanUseBank) == "function") then return false end
+    if A.merchantOpen or A.mailOpen or A.tradeOpen or A.auctionOpen then return false end
+    local ok, usable = pcall(C_Bank.CanUseBank, Enum.BankType.Character)
+    if not ok or not A.Safe(usable) or usable ~= true then return false end
+    -- The second result marks a short-lived block, as for the merchant.
+    if GetCursorInfo() or (SpellIsTargeting and SpellIsTargeting()) then return false, true end
+    return true
+end
+
+-- The character bank's purchased tabs, as a set of bag IDs.
+function API:CharacterBankBags()
+    local bags = {}
+    if not (C_Bank and C_Bank.FetchPurchasedBankTabData and Enum and Enum.BankType) then return bags end
+    local ok, tabs = pcall(C_Bank.FetchPurchasedBankTabData, Enum.BankType.Character)
+    if ok and A.Safe(tabs) and type(tabs) == "table" then
+        for _, tab in ipairs(tabs) do
+            if type(tab) == "table" and A.Safe(tab.ID) and type(tab.ID) == "number" then bags[tab.ID] = true end
+        end
+    end
+    return bags
+end
+
+-- Whether the character bank accepts this stack, or nil while unknown.
+function API:BankAllows(item)
+    if not (C_Bank and type(C_Bank.IsItemAllowedInBankType) == "function" and Enum and Enum.BankType) then return end
+    local ok, allowed = pcall(C_Bank.IsItemAllowedInBankType, Enum.BankType.Character, item.location)
+    if ok and A.Safe(allowed) and type(allowed) == "boolean" then return allowed end
+end
+
 function API:ComposeOpen()
     return A.CanAct() and A.mailOpen and SendMailFrame and SendMailFrame:IsVisible()
         and self:MailInteractionActive() ~= false

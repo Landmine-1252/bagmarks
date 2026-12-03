@@ -58,7 +58,8 @@ local function addAddress(settings, page, key, label, texture, y, tip, hint)
     icon:SetPoint("TOPLEFT", 1, y - 4)
     icon:SetTexture("Interface\\Icons\\" .. texture)
     UI.Label(page, label, 26, y - 6)
-    local field = UI.Input(page, 164, y, w - 242, hint or "Use default recipient")
+    -- The last 34 pixels hold the material rows' Mark new checkboxes.
+    local field = UI.Input(page, 164, y, w - 276, hint or "Use default recipient")
     field:SetFontObject("GameFontHighlight")
     field:SetMaxLetters(100)
     field.key = key
@@ -84,7 +85,7 @@ local function addAddress(settings, page, key, label, texture, y, tip, hint)
         A.Mail:QueueDraftUpdate()
     end)
     UI.Tip(field, label, tip)
-    field.choose = settings:ChooseButton(page, w - 68, y - 1, function() return saved(key) end, function(address)
+    field.choose = settings:ChooseButton(page, w - 102, y - 1, function() return saved(key) end, function(address)
         field:SetText(A.MailRoutes:DisplayName(address))
         save(key, address)
         field:ClearFocus()
@@ -118,13 +119,20 @@ function S:CreateMailPanel()
         "Use account default")
     UI.Line(regular, 0, -90, w)
     UI.Label(regular, "Crafting materials", 0, -100, "GameFontNormal")
-    self.markMaterials = self:Check(regular, "autoMarkMaterials", "Mark new materials for Mail", 164, -92, w - 164,
-        function() return A.char.autoMarkMaterials end,
-        function(_, enabled) A.Store:SetAutoMarkMaterials(enabled) end)
-    UI.Tip(self.markMaterials, "Mark new materials for Mail", "When this character collects materials with an assigned recipient, mark the new or growing stack for Mail. Items addressed to you stay in your bags.")
+    UI.Label(regular, "Mark new", w - 46, -104, "GameFontHighlightSmall")
+    self.materialChecks = {}
     for i, material in ipairs(A.MailRoutes.materials) do
-        addAddress(self, regular, material.key, material.label, material.icon, -120 - (i - 1) * 28,
+        local y = -120 - (i - 1) * 28
+        addAddress(self, regular, material.key, material.label, material.icon, y,
             material.tip or ("Receives " .. material.label:lower() .. " marked for Mail."))
+        -- Each material is marked for Mail on its own, on this character only.
+        local check = self:Check(regular, "materialMarks:" .. material.key, "", w - 29, y, 25,
+            function() return A.Store:MarksMaterial(material.key) end,
+            function(_, enabled) A.Store:SetMaterialMark(material.key, enabled) end)
+        local name = material.label:lower()
+        UI.Tip(check, "Mark new " .. name .. " for Mail", "When this character collects " .. name
+            .. ", mark the new or growing stack for Mail to the recipient on this row. Items addressed to you stay in your bags. Each character chooses its own.")
+        self.materialChecks[material.key] = check
     end
 
     UI.Line(regular, 0, -264, w)

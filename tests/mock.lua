@@ -228,9 +228,14 @@ C_PlayerInteractionManager = { IsInteractingWithNpcOfType = function(kind)
     if M.mailActive ~= nil then return M.mailActive end
     return M.A and M.A.mailOpen == true or false
 end }
-C_Bank = { FetchPurchasedBankTabData = function(bankType)
-    return { { ID = bankType == 0 and 6 or 15 } }
-end }
+C_Bank = {
+    FetchPurchasedBankTabData = function(bankType) return { { ID = bankType == 0 and 6 or 15 } } end,
+    CanUseBank = function(bankType) return M.A.bankOpen and M.bankUsable ~= false end,
+    IsItemAllowedInBankType = function(bankType, location)
+        local i = M.bags[location.bag] and M.bags[location.bag][location.slot]
+        return not (i and i.unbankable)
+    end,
+}
 C_AddOns = { GetAddOnMetadata = function(name, key)
     for line in io.lines(name .. ".toc") do
         local value = line:match("^## " .. key .. ": (.+)$")
@@ -260,7 +265,7 @@ C_Container = {
             isBound = i.bound or false, hasNoValue = i.noValue or false, hyperlink = i.link, quality = i.quality or 1 }
     end,
     GetContainerItemQuestInfo = function(bag, slot) return { isQuestItem = at(bag, slot).quest or false } end,
-    UseContainerItem = function(bag, slot)
+    UseContainerItem = function(bag, slot, unit, bankType)
         -- Count every invocation so cancellation tests also catch accidental
         -- uses after the merchant closes. Ordinary use has its own result list.
         M.saleAttempts = (M.saleAttempts or 0) + 1
@@ -269,6 +274,29 @@ C_Container = {
             if M.rejectSale then return end
         end
         if i.busy or i.held then return end
+        if bankType ~= nil then
+            assert(M.A.bankOpen and not M.A.merchantOpen and not M.A.mailOpen, "deposit away from the bank")
+            assert(bankType == Enum.BankType.Character, "deposit into the wrong bank")
+            M.depositAttempts = (M.depositAttempts or 0) + 1
+            if M.rejectDeposit then return end
+            if M.bankFull then
+                M.A.eventFrame:Fire("OnEvent", "UI_ERROR_MESSAGE", 1, ERR_BANK_FULL)
+                return
+            end
+            local function deposit()
+                if M.bags[bag][slot] ~= i then return end
+                M.bags[6] = M.bags[6] or {}
+                for target = 1, 32 do
+                    if not M.bags[6][target] then
+                        M.bags[bag][slot], M.bags[6][target], i.busy = nil, i, nil
+                        M.deposited[#M.deposited + 1] = i.guid
+                        return
+                    end
+                end
+            end
+            if M.depositDelay then i.busy = true; C_Timer.After(M.depositDelay, deposit) else deposit() end
+            return
+        end
         if not M.A.merchantOpen then
             assert(not M.A.mailOpen and not M.A.tradeOpen and not M.targeting, "unsafe ordinary use")
             M.used[#M.used + 1] = i.guid
@@ -449,6 +477,7 @@ end
 
 ATTACHMENTS_MAX_SEND = 12
 ERR_VENDOR_DOESNT_BUY = "The merchant doesn't want that item."
+ERR_BANK_FULL = "Your bank is full"
 ERR_MAIL_BOUND_ITEM = "You can't mail soulbound items."
 function HasSendMailItem(index) return M.attachments[index] ~= nil end
 function GetSendMailItem(index)
@@ -733,6 +762,7 @@ function M.reset(A)
     M.secretTooltip, M.secretTooltipGUID, M.missingTooltipGUID = false, false, false
     M.buyback, M.buybacks, M.money, M.secretPrice, M.failBuyback, M.rejectBuyback, M.reentrantBuyback = {}, {}, 10000, false, false, false, false
     M.bulkSale = nil
+    M.deposited, M.depositAttempts, M.depositDelay, M.rejectDeposit, M.bankFull, M.bankUsable = {}, 0, nil, nil, nil, nil
     for key, value in pairs(A.Protection) do
         if type(value) ~= "function" then A.Protection[key] = nil end
     end

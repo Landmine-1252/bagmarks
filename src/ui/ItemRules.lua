@@ -263,7 +263,11 @@ local function ruleDestination(key, rule, kind, value)
     elseif A.MailRoutes.specialists[state] then
         if A.IsFeatureEnabled(state) then return A.MailRoutes:Resolve(nil, state) end
     elseif A.IsFeatureEnabled("mail") then
-        if rule.to then return A.MailRoutes:Deliverable(rule.to, destinationLabels[kind]) end
+        if rule.to then
+            local address, guild = A.MailRoutes:RuleAddress(rule.to)
+            if guild and not address then return nil, "No guild bank set" end
+            return A.MailRoutes:Deliverable(address, destinationLabels[kind] .. (guild and ", guild bank" or ""))
+        end
         return nil, "Use mail settings"
     end
 end
@@ -578,7 +582,7 @@ function S:CreateRuleEditor()
     self.ruleChoose = self:ChooseButton(f, 386, -212, function() return recipient:GetText() end, function(address)
         self.pickedRuleAddress = address
         recipient:SetText(A.MailRoutes:DisplayName(address))
-    end)
+    end, true)
     self.ruleStatus = UI.Label(f, "", 16, -244, "GameFontHighlightSmall")
     self.ruleStatus:SetWidth(438)
     item:HookScript("OnTextChanged", function() self:LoadItemRule() end)

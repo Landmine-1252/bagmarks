@@ -42,6 +42,14 @@ local function materialList()
     return #keys > 0 and table.concat(keys, ",") or "none"
 end
 
+-- This character's crafting professions, such as "Leatherworking,Tailoring", or "none".
+local function professionList()
+    local names = {}
+    for skill in pairs(A.char.professions) do names[#names + 1] = A.MailRoutes.crafts[skill] end
+    table.sort(names)
+    return #names > 0 and table.concat(names, ",") or "none"
+end
+
 local function lastQueue()
     local last = A.Operations.lastResult
     if not last then return "none" end
@@ -90,6 +98,7 @@ function Diagnostics:Report(itemID)
             .. ", checks=" .. value(A.Protection.cursorChecks or 0) .. ", returns=" .. value(A.Protection.cursorReturns or 0),
         "AutoSell=" .. value(A.db.autoSellJunk) .. "; rememberItemTypes=" .. value(A.db.rememberItemTypes)
             .. "; materialMarks=" .. materialList()
+            .. "; keepProfessionMaterials=" .. value(A.db.keepProfessionMaterials) .. "; professions=" .. professionList()
             .. "; mailAutofill=" .. value(A.db.autoFillRecipient)
             .. "; mailAutoAttach=" .. value(A.db.autoAttachMail)
             .. "; recipientConfigured=" .. value(A.char.recipient ~= "" or next(A.db.mailRoutes) ~= nil or A.Rules:HasRecipients()),

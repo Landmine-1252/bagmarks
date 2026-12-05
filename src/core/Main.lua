@@ -139,10 +139,14 @@ function events.UNIT_NAME_UPDATE(unit)
 end
 
 function events.PLAYER_ENTERING_WORLD()
+    A.MailRoutes:RememberProfessions()
     playerIdentityChanged()
     queueRefresh(true)
 end
 events.PLAYER_LOGIN = events.PLAYER_ENTERING_WORLD
+
+-- Learning or dropping a profession changes which materials stay here.
+function events.SKILL_LINES_CHANGED() A.MailRoutes:RememberProfessions() end
 
 function events.PLAYER_LOGOUT()
     local field = A.Settings:EditingRecipient()

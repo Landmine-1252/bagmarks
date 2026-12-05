@@ -3,7 +3,7 @@ local _, A = ...
 local UI = A.UI
 local S = { width = 654, tabs = {}, panels = {}, checks = {} }
 A.Settings = S
-local windowWidth, windowHeight = 860, 592
+local windowWidth, windowHeight = 860, 620
 
 local function generalDetail()
     if A.readOnly then return "Your saved settings belong to a newer version of BagMarks." end
@@ -261,15 +261,15 @@ function S:Create()
         panel.detail, panel.build = entry[2], entry[3]
         panel:Hide()
         panel:SetPoint("TOPLEFT", 182, -111)
-        panel:SetSize(self.width, 460)
+        panel:SetSize(self.width, 488)
         self.panels[name] = panel
     end
-    UI.Line(rail, 12, -501, 134)
-    UI.Button(rail, "Diagnostics", 134, 12, -516, function() A.Diagnostics:Open() end)
+    UI.Line(rail, 12, -529, 134)
+    UI.Button(rail, "Diagnostics", 134, 12, -544, function() A.Diagnostics:Open() end)
     self.pageTitle = UI.Label(f, "", 182, -51, "GameFontNormalLarge")
     self.pageDetail = UI.Label(f, "", 182, -78, "GameFontHighlightSmall")
     self.pageDetail:SetWidth(self.width)
-    local footer = UI.Panel(f, 182, -491, self.width, 79)
+    local footer = UI.Panel(f, 182, -519, self.width, 79)
     self.modeFooter = footer
     self.modeStatus = UI.Label(footer, "", 14, -12, "GameFontNormal")
     self.modeHint = UI.Label(footer, "", 14, -38, "GameFontHighlightSmall")

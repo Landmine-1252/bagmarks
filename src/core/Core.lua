@@ -27,6 +27,7 @@ A.defaults = {
     iconPosition = "TOPRIGHT", modifier = "CTRL-SHIFT", mouseButton = "RightButton", markingAction = "menu",
     autoFillRecipient = true, autoAttachMail = true, autoSellJunk = false, autoDepositBank = true, theme = "Colorful", angle = 220,
     rememberItemTypes = true, -- Only explicitly saved item rules apply.
+    keepProfessionMaterials = true, -- Materials a character's crafting professions use stay unmarked.
 }
 A.mode = false -- Intentionally session-only, to avoid surprising right clicks after login.
 

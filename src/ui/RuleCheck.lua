@@ -66,8 +66,11 @@ function S:RuleCheckLines(id, link)
         elseif not A.IsFeatureEnabled(rule.mark) then status = " " .. A.states[rule.mark] .. " is turned off in General." end
         lines[#lines + 1] = "New copies: " .. A.states[rule.mark] .. ", from " .. Rules:Label(key) .. "." .. status
     else
-        local material = A.Store:MarksMaterials() and A.MailRoutes:ShouldMarkMaterial(id, link)
-        lines[#lines + 1] = material and "New copies: Mail, from your material settings." or "New copies: no rule marks this item."
+        local material, craft
+        if A.Store:MarksMaterials() then material, craft = A.MailRoutes:ShouldMarkMaterial(id, link) end
+        if material then lines[#lines + 1] = "New copies: Mail, from your material settings."
+        elseif craft then lines[#lines + 1] = "New copies: not marked. This character's " .. craft .. " uses this material."
+        else lines[#lines + 1] = "New copies: no rule marks this item." end
     end
     local others = {}
     Rules:Each(function(otherKey, other)

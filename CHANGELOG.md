@@ -1,5 +1,11 @@
 # BagMarks Changelog
 
+## 1.7.6 - Guild bank and profession materials
+
+- New **Guild bank** recipient. Enter your guild bank character under **Mail → Specialist recipients**, then choose **Guild bank** from **Choose** in an item rule, or type `Guild bank` as its recipient. For example, **Name contains "Recipe" → Mail → Guild bank** sends every recipe to the guild bank. Rules follow the guild bank's name, so changing it moves every guild bank rule at once. While no guild bank is set, those items stay in your bags and their tooltip says why. The guild bank character keeps what these rules send.
+- A character keeps the materials its own crafting professions use. Many materials serve more than one profession: Fine Thread is filed as Cloth, but leatherworkers need it too. Now your leatherworker keeps its Fine Thread instead of marking it for Mail to your tailor, and still mails Linen, which Leatherworking doesn't use. This counts Alchemy, Blacksmithing, Enchanting, Engineering, Leatherworking and Tailoring, and any of their recipes, so an engineer keeps cloth and a blacksmith keeps leather. First Aid, Cooking and Mining don't count, so a miner's ore still goes to your blacksmith. An item rule that marks the item or names a recipient still decides. The setting is on by default: turn off **Mail → Keep materials this character's professions use** to mark every material again. **Check an item** says when a profession keeps an item.
+- The settings window is a little taller, to fit the guild bank row.
+
 ## 1.7.5 - Bank mark and material rules
 
 - New **Bank** mark. Opening your bank moves stacks marked Bank into your character bank, and **Deposit Marked Items** on the bank window does it on request. A stack's mark clears once it arrives, so you can take it out later without it going straight back, even with a Bank rule for the item. Turn off **General → Automatically deposit marked items** to deposit only on request. Stacks the bank won't accept, and stacks that changed since you marked them, stay in your bags. At merchants, Bank stacks are reserved like Mail stacks. Every icon theme has a Bank icon, and Letters shows a teal **B**.

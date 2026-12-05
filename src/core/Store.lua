@@ -112,6 +112,15 @@ local function readMaterialMarks(character)
     return marks
 end
 
+-- Crafting professions this character had when last read, by skill line ID.
+local function readProfessions(character)
+    local known = {}
+    for skill, value in pairs(tableOrEmpty(character.professions)) do
+        if A.MailRoutes.crafts[skill] and value == true then known[skill] = true end
+    end
+    return known
+end
+
 function Store:ReadAccount(account)
     return readAccount(tableOrEmpty(account))
 end
@@ -135,7 +144,7 @@ function Store:Initialize()
     local account, character = current(BagMarksDB) or {}, current(BagMarksCharDB) or {}
     local db = readAccount(account)
     local char = { schema = A.schema, recipient = recipientName(character.recipient), materialMarks = readMaterialMarks(character),
-        marks = {}, observed = {}, review = {}, ruleBaselines = {} }
+        professions = readProfessions(character), marks = {}, observed = {}, review = {}, ruleBaselines = {} }
     for source, bags in pairs(tableOrEmpty(character.ruleBaselines)) do
         if validBaseline(source) then
             if bags == true and not source:find(":", 1, true) then char.ruleBaselines[source] = true
@@ -248,7 +257,7 @@ function Store:SetRuleRecipient(match, value, scope)
     if name == "" then
         if rule then rule.to = nil; dropEmptyRule(match, scope) end
     elseif not (rule and A.MailRoutes:MatchesToField(name, rule.to)) then
-        local address = A.MailRoutes:Qualify(name)
+        local address = A.MailRoutes:RuleRecipient(name)
         rule = address and ruleFor(match, scope, true)
         if not rule then
             A.Print(loading)

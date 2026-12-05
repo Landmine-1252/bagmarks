@@ -488,9 +488,14 @@ end
 
 -- The saved recipient for this item, its rule key, and whether a name rule
 -- is still waiting for item data.
+-- The address Mail for this item goes to under the first matching rule with
+-- a recipient. It is false for a guild bank rule while no guild bank is set;
+-- the fourth result tells whether the rule names the guild bank.
 function Rules:RecipientFor(itemID, link, guid)
     local rule, key, pending = self:Find(itemID, link, "to", guid)
-    return rule and rule.to, key, pending
+    if not rule then return nil, key, pending end
+    local address, guild = A.MailRoutes:RuleAddress(rule.to)
+    return address, key, pending, guild
 end
 
 function Rules:DescribeQuality(value)

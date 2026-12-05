@@ -39,6 +39,17 @@ Routes.professions = {
     { key = "recipeTailoring", label = "Tailoring", subclass = 2, material = "cloth", icon = "Trade_Tailoring" },
 }
 
+-- Crafting professions by skill line ID. A character keeps new stacks of the
+-- Trade Goods its own professions use, listed in Reagents.lua.
+Routes.crafts = { [171] = "Alchemy", [164] = "Blacksmithing", [333] = "Enchanting", [202] = "Engineering",
+    [165] = "Leatherworking", [197] = "Tailoring" }
+local reagentsBySkill = {}
+for skill, items in pairs(A.ProfessionReagents) do
+    local set = {}
+    for _, id in ipairs(items) do set[id] = true end
+    reagentsBySkill[skill] = set
+end
+
 -- Reagents for Forever meals and drinks filed outside the Cooking trade-goods
 -- subclass, including spices, Winter Squid and Whimsyfin. Other configured
 -- material recipients take priority for shared ingredients such as herbs.
@@ -52,7 +63,11 @@ local otherCookingReagents = {
 }
 
 Routes.labels = { bank = "Account default", mageScrolls = "Mage scrolls", recipes = "Recipe default", disenchanter = "Disenchanter",
-    auctioneer = "Auction alt" }
+    auctioneer = "Auction alt", guildBank = "Guild bank" }
+-- A rule recipient saved as this token sends to the guild bank character set
+-- in Mail, so changing that name updates every such rule. Character names
+-- can't contain "@".
+Routes.guildToken = "@guildBank"
 -- Marks sent only to one specialist recipient, by route key.
 Routes.specialists = { disenchant = "disenchanter", auction = "auctioneer" }
 local unset = { disenchant = "No disenchanter set", auction = "No auction alt set" }
@@ -159,8 +174,25 @@ function Routes:SameRecipient(left, right)
 end
 
 function Routes:DisplayName(address)
+    if address == self.guildToken then return self.labels.guildBank end
     -- Forever's first name and surname are both before the server separator.
     return address and address:match("^[^-]*") or ""
+end
+
+-- A saved rule recipient as a mail address: the guild bank token becomes the
+-- guild bank character's address, or false while none is set. The second
+-- result tells whether the rule names the guild bank.
+function Routes:RuleAddress(to)
+    if to == self.guildToken then return A.db.mailRoutes.guildBank or false, true end
+    return to, false
+end
+
+-- What a rule recipient typed or chosen in the editor saves: the guild bank
+-- token for "Guild bank", otherwise a full character address (nil while the
+-- realm loads).
+function Routes:RuleRecipient(name)
+    if name == self.guildToken or namesEqual(name, self.labels.guildBank) then return self.guildToken end
+    return self:Qualify(name)
 end
 
 function Routes:MatchesToField(text, address)
@@ -224,7 +256,9 @@ end
 
 local function hasClassRoutes(routes)
     for key in pairs(routes) do
-        if key ~= "bank" and key ~= "mageScrolls" and key ~= "disenchanter" and key ~= "auctioneer" then return true end
+        if key ~= "bank" and key ~= "mageScrolls" and key ~= "disenchanter" and key ~= "auctioneer" and key ~= "guildBank" then
+            return true
+        end
     end
     return false
 end
@@ -242,10 +276,48 @@ local function materialRoute(itemID, class, subclass, routes)
     if routes.cooking and otherCookingReagents[itemID] then return "cooking" end
 end
 
+-- This character's crafting professions, from the Professions book. A nil
+-- index or skill line means the client hasn't loaded them yet, so the saved
+-- list stays.
+local function readProfessions(ok, ...)
+    if not ok then return end
+    local known = {}
+    for i = 1, select("#", ...) do
+        local index = select(i, ...)
+        if A.Safe(index) and type(index) == "number" then
+            local read, _, _, _, _, _, _, skill = pcall(GetProfessionInfo, index)
+            if not read or not A.Safe(skill) or type(skill) ~= "number" then return end
+            if Routes.crafts[skill] then known[skill] = true end
+        end
+    end
+    return known
+end
+
+function Routes:RememberProfessions()
+    if A.readOnly or type(GetProfessions) ~= "function" or type(GetProfessionInfo) ~= "function" then return end
+    local known = readProfessions(pcall(GetProfessions))
+    if known then A.char.professions = known end
+end
+
+-- The name of this character's crafting profession that uses the item, or
+-- nil. With two, the first alphabetically.
+function Routes:UsedBy(itemID)
+    local found
+    for skill in pairs(A.char.professions) do
+        local label = self.crafts[skill]
+        if label and reagentsBySkill[skill] and reagentsBySkill[skill][itemID] and (not found or label < found) then
+            found = label
+        end
+    end
+    return found
+end
+
 -- Only an assigned material category that this character marks can opt a
 -- newly acquired stack into Mail.
 -- Rule recipients still determine where that stack goes, including holding it
 -- on this character. A nil decision waits for item data or the sender's name.
+-- Without a rule recipient, a material this character's professions use stays
+-- unmarked; the second result names that profession.
 function Routes:ShouldMarkMaterial(itemID, link)
     local routes = A.db.mailRoutes
     local configured = false
@@ -259,6 +331,11 @@ function Routes:ShouldMarkMaterial(itemID, link)
     if not key or not A.Store:MarksMaterial(key) then return false end
     local ruleTo, _, pending = A.Rules:RecipientFor(itemID, link)
     if pending then return nil end
+    if ruleTo == false then return false end -- A guild bank rule without a guild bank set.
+    if not ruleTo and A.db.keepProfessionMaterials then
+        local craft = self:UsedBy(itemID)
+        if craft then return false, craft end
+    end
     local own = isPlayer(ruleTo or routes[key])
     if own ~= nil then return not own end
 end
@@ -280,8 +357,9 @@ function Routes:Resolve(itemID, state, link)
         if not routes[specialist] then return nil, unset[state] end
         return deliverable(routes[specialist], self.labels[specialist])
     end
-    local ruleTo, ruleKey, pending = A.Rules:RecipientFor(itemID, link)
-    if ruleTo then return deliverable(ruleTo, A.Rules:Label(ruleKey)) end
+    local ruleTo, ruleKey, pending, guild = A.Rules:RecipientFor(itemID, link)
+    if ruleTo then return deliverable(ruleTo, A.Rules:Label(ruleKey) .. (guild and ", guild bank" or "")) end
+    if ruleTo == false then return nil, "No guild bank set" end
     if pending then return nil, "Item name loading" end
     if mageScrolls[itemID] then
         if routes.mageScrolls then return deliverable(routes.mageScrolls, self.labels.mageScrolls) end

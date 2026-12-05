@@ -26,9 +26,20 @@ local function knownRecipients()
     return choices
 end
 
-function S:ChooseButton(parent, x, y, current, selectAddress)
+-- withGuild offers the guild bank first, for item rules.
+function S:ChooseButton(parent, x, y, current, selectAddress, withGuild)
     return UI.Button(parent, "Choose", 68, x, y, function(owner)
         MenuUtil.CreateContextMenu(owner, function(_, root)
+            if withGuild then
+                local token, guild = A.MailRoutes.guildToken, A.db.mailRoutes.guildBank
+                if guild then
+                    local function selected() return A.MailRoutes:MatchesToField(current(), token) end
+                    root:CreateRadio("Guild bank (" .. A.MailRoutes:DisplayName(guild) .. ")", selected,
+                        function() selectAddress(token) end)
+                else
+                    root:CreateTitle("Set a guild bank in Mail to send there")
+                end
+            end
             local choices = knownRecipients()
             root:CreateTitle(#choices == 0 and "Log in to a character to add its full name" or "Your characters")
             if #choices > 10 then root:SetScrollMode(300) end
@@ -101,7 +112,7 @@ function S:CreateMailPanel()
     self.recipeButton = UI.Button(parent, "Profession recipes", 146, 128, 0, function() self:ShowMailRecipes(true) end)
     self.mailRulesButton = UI.Button(parent, "Item rules", 116, w - 116, 0, function() self:OpenItemRoutes() end)
     local panel = CreateFrame("Frame", nil, parent)
-    panel:SetSize(w, 427)
+    panel:SetSize(w, 455)
     panel:SetPoint("TOPLEFT", 0, -36)
     panel.fields = {}
     self.mailMain = panel
@@ -119,6 +130,13 @@ function S:CreateMailPanel()
         "Use account default")
     UI.Line(regular, 0, -90, w)
     UI.Label(regular, "Crafting materials", 0, -100, "GameFontNormal")
+    local keep = self:Check(regular, "keepProfessionMaterials", "Keep materials this character's professions use",
+        150, -94, w - 250)
+    keep.Text:SetFontObject("GameFontHighlightSmall")
+    UI.Tip(keep, "Keep materials your professions use", "Don't mark new materials for Mail when one of this character's "
+        .. "crafting professions uses them: Alchemy, Blacksmithing, Enchanting, Engineering, Leatherworking or Tailoring. "
+        .. "For example, Fine Thread stays with your leatherworker instead of going to your tailor. "
+        .. "An item rule with a recipient still sends it.")
     UI.Label(regular, "Mark new", w - 46, -104, "GameFontHighlightSmall")
     self.materialChecks = {}
     for i, material in ipairs(A.MailRoutes.materials) do
@@ -151,6 +169,9 @@ function S:CreateMailPanel()
         "Receives items marked Auction House, such as your auction alt. Leave blank to keep them in your bags.", "Keep in bags")
     self.mageRow = specialistRow("mageScrolls", "Mage scrolls", "INV_Scroll_03",
         "Receives untranslated scrolls marked for Mail that a mage can decipher with Comprehension.")
+    self.guildRow = specialistRow("guildBank", A.MailRoutes.labels.guildBank, "INV_Shirt_GuildTabard_01",
+        "The character that holds your guild's items. Item rules can send Mail here: choose Guild bank as a rule's recipient. "
+        .. "Change this name and every guild bank rule follows.", "Guild bank character")
 
     local mailbox = UI.Panel(panel, 0, -382, w, 50)
     self.mailboxOptions = mailbox
@@ -209,7 +230,7 @@ function S:RefreshRecipient()
     self.mailRulesButton:SetShown(regular)
     local rows = {}
     for _, entry in ipairs({ { self.disenchanterRow, A.IsFeatureEnabled("disenchant") },
-        { self.auctionRow, A.IsFeatureEnabled("auction") }, { self.mageRow, regular } }) do
+        { self.auctionRow, A.IsFeatureEnabled("auction") }, { self.mageRow, regular }, { self.guildRow, regular } }) do
         entry[1]:SetShown(entry[2])
         if entry[2] then rows[#rows + 1] = entry[1] end
     end

@@ -1234,5 +1234,7 @@ dofile("tests/keep_check.lua")(M, A, test, eq, mark)
 dofile("tests/bank.lua")(M, A, test, eq, mark)
 dofile("tests/material_rules.lua")(M, A, test, eq, mark)
 dofile("tests/priority_rules.lua")(M, A, test, eq, mark)
+dofile("tests/profession_materials.lua")(M, A, test, eq, mark)
+dofile("tests/guild_bank.lua")(M, A, test, eq, mark)
 
 print(string.format("%d mocked tests passed under %s. No in-game or taint testing was performed.", passed, _VERSION))

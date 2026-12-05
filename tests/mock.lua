@@ -438,6 +438,18 @@ UnitNameUnmodified = UnitFullName
 function RegionalUniqueNamesEnabled() return M.regionalNames == true end
 -- Opt-in: tests of character rules give each character its own GUID.
 function UnitGUID(unit) if unit == "player" then return M.playerGUID end end
+-- M.professions lists skill line IDs: two primaries, then First Aid, Fishing
+-- and Cooking, with nil for a missing one. M.professionInfoMissing models
+-- profession data that hasn't loaded.
+function GetProfessions()
+    local known = M.professions
+    return known[1] and 1, known[2] and 2, known[3] and 3, known[4] and 4, known[5] and 5
+end
+function GetProfessionInfo(index)
+    if M.professionInfoMissing then return end
+    local skill = M.professions[index]
+    return "Profession " .. tostring(skill), 136243, 1, 300, 1, 0, skill
+end
 NameUtil = { GetUnmodifiedUnitFullName = function(unit)
     local first, surname = UnitNameUnmodified(unit)
     return surname and (first .. " " .. surname) or first
@@ -617,8 +629,8 @@ Settings = {
     RegisterAddOnCategory = function(category) M.category = category end,
 }
 local function menuDescription(owner)
-    local root = { choices = {}, checks = {}, children = {}, owner = owner }
-    function root:CreateTitle(text) self.title = text end
+    local root = { choices = {}, checks = {}, children = {}, titles = {}, owner = owner }
+    function root:CreateTitle(text) self.title = text; self.titles[#self.titles + 1] = text end
     function root:SetScrollMode(height) self.scrollHeight = height end
     function root:CreateRadio(text, selected, callback)
         local option = { text = text, selected = selected, callback = callback }
@@ -744,6 +756,7 @@ function M.reset(A)
     M.requestedItems = {}
     M.A, M.bags, M.info, M.attachments, M.messages, M.sold, M.timers = A, {}, {}, {}, {}, {}, {}
     M.equipped, M.excludedBags = {}, {}
+    M.professions, M.professionInfoMissing = {}, nil
     M.time, M.bindings, M.overrides, M.bindingSet, M.savedBindingSet = 0, {}, nil, 1, nil
     M.cursor, M.rejectSale, M.rejectMail, M.combat, M.alt, M.ctrl, M.shift, M.targeting, M.failKey = nil, nil, nil, false, false, false, false, false, nil
     M.containers, M.bankButtons, M.reads = {}, {}, 0

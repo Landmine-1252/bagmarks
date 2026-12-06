@@ -12,38 +12,51 @@ return function(M, A, test, eq, mark)
             info = { itemID = item.itemID }, itemLink = item.link, _mergedCount = total })
     end
 
-    test("hover shortcut locks first and cycles all marks without marking mode", function()
+    test("hover key opens the mark menu by default without marking mode", function()
         M.item("Item-A", 0, 1); M.item("Item-Copy", 0, 2)
         local button = hover()
+        BagMarks_MarkHoveredItem()
+        eq(A.Store:Get("Item-A"), nil); eq(M.menu.owner, button)
+        eq(M.menu.choices[1].text, "Lock Item"); M.menu.choices[1].callback()
+        eq(A.Store:Get("Item-A"), "locked"); eq(A.Store:Get("Item-Copy"), nil)
+        eq(A.mode, false); eq(A.db.markingAction, "menu")
+    end)
+
+    test("hover key cycles all marks when the click action cycles", function()
+        M.item("Item-A", 0, 1); M.item("Item-Copy", 0, 2)
+        local button = hover()
+        A.SetOption("markingAction", "cycle")
         for _, state in ipairs({ "locked", "junk", "mail", "disenchant", "auction", "bank", false }) do
-            BagMarks_CycleHoveredItem()
+            BagMarks_MarkHoveredItem()
             eq(A.Store:Get("Item-A"), state or nil)
             eq(A.Store:Get("Item-Copy"), nil)
             eq(A.Bags.overlays[button].icon:IsShown(), state ~= false)
         end
-        eq(A.mode, false); eq(A.db.markingAction, "menu"); eq(M.menu, nil)
+        eq(A.mode, false); eq(M.menu, nil)
     end)
 
     test("hover shortcut rereads pooled slots and leaves moved copies alone", function()
+        A.SetOption("markingAction", "cycle")
         mark("Item-Moved", 0, 1, "mail")
         hover()
         M.bags[0][2], M.bags[0][1] = M.bags[0][1], nil
         M.item("Item-New", 0, 1)
-        BagMarks_CycleHoveredItem()
+        BagMarks_MarkHoveredItem()
         eq(A.Store:Get("Item-Moved"), "mail"); eq(A.Store:Get("Item-New"), "locked")
     end)
 
     test("hover resolves item children and owned overlays without trusting arbitrary owners", function()
+        A.SetOption("markingAction", "cycle")
         M.item("Item-A", 0, 1)
         local button = hover()
         M.mouseFoci = { CreateFrame("Frame", nil, button) }
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), "locked")
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), "locked")
         M.mouseFoci = { A.Bags.overlays[button] }
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), "junk")
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), "junk")
         local foreign = CreateFrame("Button", nil, UIParent)
         foreign.owner = button
         M.mouseFoci = { foreign }
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), "junk")
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), "junk")
     end)
 
     test("hover never marks behind a window or through a stale tooltip", function()
@@ -51,69 +64,73 @@ return function(M, A, test, eq, mark)
         local button = hover()
         GameTooltip:SetOwner(button); GameTooltip:Show()
         M.mouseFoci = { CreateFrame("Frame", nil, UIParent), button }
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), nil)
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), nil)
         M.mouseFoci = {}
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), nil)
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), nil)
     end)
 
     test("hover rejects hidden, forbidden, empty and unidentified slots", function()
+        A.SetOption("markingAction", "cycle")
         local item = M.item("Item-A", 0, 1)
         local button = hover()
-        button:Hide(); BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), nil)
+        button:Hide(); BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), nil)
         button:Show()
         button.IsForbidden = function() return true end
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), nil)
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), nil)
         M.mouseFoci = { A.Bags.overlays[button] }
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), nil)
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), nil)
         M.mouseFoci = { button }
         button.IsForbidden = nil
         M.bags[0][1] = nil
-        BagMarks_CycleHoveredItem(); eq(next(A.char.marks), nil)
+        BagMarks_MarkHoveredItem(); eq(next(A.char.marks), nil)
         M.bags[0][1] = item; item.guid = nil
-        BagMarks_CycleHoveredItem(); eq(next(A.char.marks), nil)
+        BagMarks_MarkHoveredItem(); eq(next(A.char.marks), nil)
     end)
 
     test("hover waits during combat, typing, capture, cursor carry and spell targeting", function()
+        A.SetOption("markingAction", "cycle")
         M.item("Item-A", 0, 1); hover()
-        M.combat = true; BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), nil)
+        M.combat = true; BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), nil)
         M.combat = false; M.keyboardFocus = CreateFrame("EditBox", nil, UIParent)
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), nil)
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), nil)
         M.keyboardFocus = nil; A.Bindings:StartCapture()
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), nil)
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), nil)
         A.Bindings:StopCapture(); M.cursor = { item = {} }
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), nil)
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), nil)
         M.cursor = nil; M.targeting = true
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), nil)
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), nil)
         M.targeting = false; A.SetOption("enabled", false)
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), nil)
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), nil)
     end)
 
     test("hover marks live bank items and refuses a hidden bank", function()
+        A.SetOption("markingAction", "cycle")
         M.item("Item-Bank", 6, 1); A.bankOpen = true; BankFrame:Show()
         hover(6, 1, true)
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-Bank"), "locked")
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-Bank"), "locked")
         A.bankOpen = false; BankFrame:Hide()
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-Bank"), "locked")
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-Bank"), "locked")
     end)
 
     test("hover asks for explicit review of changed stacks", function()
         mark("Item-Stack", 0, 1, "junk"); A.char.review["Item-Stack"] = true
-        hover(); BagMarks_CycleHoveredItem()
+        hover(); BagMarks_MarkHoveredItem()
         eq(A.Store:Get("Item-Stack"), "junk"); assert(M.menu)
         M.menu.choices[1].callback(); eq(A.Store:Get("Item-Stack"), "locked")
         eq(A.char.review["Item-Stack"], nil)
     end)
 
     test("hover works in Ellesmere list view and revalidates recycled data", function()
+        A.SetOption("markingAction", "cycle")
         M.ellesmere(); A.Ellesmere:Install()
         M.item("Item-A", 0, 1)
         local button = M.ellesmereButton(0, 1, true)
         paint(button); M.mouseFoci = { button._textOverlay }
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-A"), "locked")
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-A"), "locked")
         M.item("Item-NewType", 0, 1, { itemID = 200 })
-        BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-NewType"), nil)
-        paint(button); BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-NewType"), "locked")
-        EUI_Bags:Hide(); BagMarks_CycleHoveredItem(); eq(A.Store:Get("Item-NewType"), "locked")
+        BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-NewType"), nil)
+        paint(button); BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-NewType"), "locked")
+        EUI_Bags:Hide(); BagMarks_MarkHoveredItem(); eq(A.Store:Get("Item-NewType"), "locked")
     end)
 
     test("hover opens an Ellesmere stack selector without changing all copies", function()
@@ -121,7 +138,7 @@ return function(M, A, test, eq, mark)
         M.item("Item-A", 0, 1); M.item("Item-B", 0, 2)
         local button = M.ellesmereButton(0, 1)
         paint(button, 2); M.mouseFoci = { button }
-        BagMarks_CycleHoveredItem()
+        BagMarks_MarkHoveredItem()
         eq(next(A.char.marks), nil); eq(#M.menu.checks, 3)
         M.menu.checks[3].callback(); M.menuButton(M.menu, "Lock").callback()
         eq(A.Store:Get("Item-A"), nil); eq(A.Store:Get("Item-B"), "locked")

@@ -757,6 +757,9 @@ function Store:Reconcile(items, scope)
         if not old or growing or (canLearn and (not carried[old.bag] or old.pendingRule)) then
             local saved = A.char.marks[guid]
             local state, source = saved and saved.state, diminished[item.itemID]
+            -- A Bank stack that joined an unmarked stack in the bank has
+            -- arrived, the same as one placed in an empty bank slot.
+            if source == "bank" and not state and not A.API:IsCarriedBag(item.bag) then source = nil end
             local rule, pending
             if canLearn and not A.char.review[guid] then
                 rule, pending = acquisitionRule(item, state, materialDecisions)

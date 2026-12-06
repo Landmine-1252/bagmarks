@@ -3,6 +3,6 @@
         BagMarks_ToggleMarkingMode();
     </Binding>
     <Binding name="BAGMARKS_CYCLE_HOVERED">
-        BagMarks_CycleHoveredItem();
+        BagMarks_MarkHoveredItem();
     </Binding>
 </Bindings>

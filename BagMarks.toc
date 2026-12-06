@@ -2,10 +2,10 @@
 ## Title: BagMarks
 ## Notes: Lock the items you can't lose and send the rest where it belongs: to your alts, the Auction House, or the vendor. Rules mark new loot for you.
 ## Author: BagMarks contributors
-## Version: 1.7.6
+## Version: 1.7.7
 ## SavedVariables: BagMarksDB
 ## SavedVariablesPerCharacter: BagMarksCharDB
-## OptionalDeps: EllesmereUIBags
+## OptionalDeps: EllesmereUIBags, Baganator, Bagnon
 ## IconTexture: Interface\AddOns\BagMarks\Media\BagMarks.tga
 ## AddonCompartmentFunc: BagMarks_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: BagMarks_OnAddonCompartmentEnter
@@ -24,6 +24,8 @@ src/ui/Themes.lua
 src/ui/UI.lua
 src/ui/Bags.lua
 src/ui/Ellesmere.lua
+src/ui/Baganator.lua
+src/ui/Bagnon.lua
 src/ui/Hover.lua
 src/features/Mail.lua
 src/features/Operations.lua

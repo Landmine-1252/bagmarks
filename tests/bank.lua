@@ -59,6 +59,26 @@ return function(M, A, test, eq, mark)
         eq(A.Store:Get("Item-Loot"), "bank")
     end)
 
+    test("a Bank stack that joins a bank stack leaves it unchanged and unmarked", function()
+        M.mergeDeposits = true
+        local stored = M.item("Item-Stored", 6, 1, { itemID = 2447, count = 10 })
+        local herbs = mark("Item-Herbs", 0, 1, "bank", { itemID = 2447, count = 5 })
+        openBank(); M.tick(1)
+        eq(stored.count, 15); eq(M.bags[0][1], nil); eq(#M.deposited, 1)
+        eq(A.char.marks[herbs.guid], nil); eq(A.Store:Get(stored.guid), nil)
+        eq(A.char.review[stored.guid], nil, "the bank stack needs no review")
+        -- Taken back out, it is an ordinary unmarked stack.
+        M.bags[6][1], M.bags[0][1] = nil, stored
+        bagsChanged(); closeBank(); bagsChanged()
+        eq(A.Store:Get(stored.guid), nil); eq(A.char.review[stored.guid], nil)
+        -- Units from another kind of mark still need review.
+        A.Store:Set(A.API:Read(0, 1), "mail")
+        openBank(); M.tick(1)
+        local fresh = M.item("Item-Fresh", 6, 2, { itemID = 2447, count = 3 }); bagsChanged()
+        M.bags[0][1], fresh.count = nil, 18; bagsChanged()
+        eq(A.char.review[fresh.guid], true)
+    end)
+
     test("a Bank stack the player moves into the bank loses its mark", function()
         local stack = mark("Item-B1", 0, 1, "bank")
         A.SetOption("autoDepositBank", false)

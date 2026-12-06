@@ -153,14 +153,17 @@ function Frame:CreateFontString(name, layer)
     text:SetDrawLayer(layer or "OVERLAY")
     return text
 end
-function Frame:SetOwner(owner) self.owner = owner end
+function Frame:SetOwner(owner) self.owner, self.tooltipData = owner, nil end
 function Frame:GetOwner() return self.owner end
 function Frame:AddLine(text) self.lines = self.lines or {}; self.lines[#self.lines + 1] = text end
+-- Item tooltip data names the exact stack by GUID, as Blizzard's bag getter does.
 function Frame:SetBagItem(bag, slot)
-    self.lines = {}
-    for _, callback in ipairs(M.tooltipCallbacks) do callback(self, { type = 0 }) end
-    return M.bags[bag] and M.bags[bag][slot] ~= nil
+    local item = M.bags[bag] and M.bags[bag][slot]
+    self.lines, self.tooltipData = {}, { type = 0, guid = item and item.guid }
+    for _, callback in ipairs(M.tooltipCallbacks) do callback(self, self.tooltipData) end
+    return item ~= nil
 end
+function Frame:GetPrimaryTooltipData() return self.tooltipData end
 
 CreateFrame = newFrame
 function PanelTemplates_TabResize(tab, _, width) tab:SetWidth(width) end
@@ -286,6 +289,16 @@ C_Container = {
             local function deposit()
                 if M.bags[bag][slot] ~= i then return end
                 M.bags[6] = M.bags[6] or {}
+                -- With mergeDeposits, the client fills a partial bank stack of
+                -- the same item first, and the bag update arrives a frame later.
+                for _, stored in pairs(M.bags[6]) do
+                    if M.mergeDeposits and stored.itemID == i.itemID and stored.count + i.count <= (stored.maxStack or 20) then
+                        M.bags[bag][slot], stored.count, i.busy = nil, stored.count + i.count, nil
+                        M.deposited[#M.deposited + 1] = i.guid
+                        C_Timer.After(0, function() M.A.eventFrame:Fire("OnEvent", "BAG_UPDATE_DELAYED") end)
+                        return
+                    end
+                end
                 for target = 1, 32 do
                     if not M.bags[6][target] then
                         M.bags[bag][slot], M.bags[6][target], i.busy = nil, i, nil
@@ -623,6 +636,8 @@ function SetBinding(key, action)
     return true
 end
 function SaveBindings(set) M.savedBindingSet = set end
+-- The client reports errors without raising them; tests fail on any.
+function geterrorhandler() return function(err) error(err, 0) end end
 C_Timer = { After = function(delay, callback) M.timers[#M.timers + 1] = { at = M.time + delay, callback = callback } end }
 Settings = {
     RegisterCanvasLayoutCategory = function(panel, name) return { panel = panel, name = name } end,
@@ -750,6 +765,119 @@ function M.ellesmereButton(bag, slot, list)
     return button
 end
 
+-- Another bag addon's item tooltip: its owner and the data the client gives it.
+function M.showTooltip(owner, data)
+    GameTooltip:SetOwner(owner)
+    GameTooltip.lines, GameTooltip.tooltipData = {}, data
+    for _, callback in ipairs(M.tooltipCallbacks) do callback(GameTooltip, data) end
+    GameTooltip:Show()
+end
+
+-- Baganator's public corner widget API. Like Baganator, painting a button hides
+-- every widget, then shows the first in each corner whose callback returns true.
+function M.baganator()
+    Baganator = { API = {} }
+    local api = Baganator.API
+    api.widgets, api.refreshes = {}, 0
+    api.corners = { top_left = { "junk" }, top_right = {}, bottom_left = {}, bottom_right = {} }
+    function api.RegisterCornerWidget(label, id, onUpdate, onInit, position)
+        assert(label and id and onUpdate and onInit and not api.widgets[id])
+        api.widgets[id] = { label = label, onUpdate = onUpdate, onInit = onInit }
+        if position then table.insert(api.corners[position.corner], position.priority, id) end
+    end
+    function api.IsCornerWidgetActive(id)
+        for _, list in pairs(api.corners) do
+            for _, entry in ipairs(list) do if entry == id then return true end end
+        end
+        return false
+    end
+    -- Requests in one frame share a single repaint, as in Baganator.
+    function api.RequestItemButtonsRefresh()
+        if api.queued then return end
+        api.queued, api.refreshes = true, api.refreshes + 1
+        C_Timer.After(0, function() api.queued = false end)
+    end
+    return api
+end
+
+-- Every item button has the base GetBagID, which names no bag unless one is
+-- set. Live bag buttons use Blizzard's container template, whose bag is the
+-- parent's ID; live bank buttons name their bank tab. kind is "bag" (the
+-- default), "bank" or "cached" (offline and other characters).
+function M.baganatorButton(bag, slot, kind)
+    local parent = newFrame("Frame", nil, UIParent)
+    parent:SetID(bag)
+    local button = newFrame("ItemButton", nil, parent)
+    button:SetID(slot)
+    function button:GetBagID() return self.bagID end
+    if kind == "bank" then
+        function button:GetBankTabID() return self.bankTab end
+        function button:GetContainerSlotID() return self.containerSlot end
+        button.bankTab, button.containerSlot = bag, slot
+    elseif kind ~= "cached" then
+        function button:GetBagID() return self.bagID or self:GetParent():GetID() end
+    end
+    button.cornerPlugins = {}
+    return button
+end
+
+function M.baganatorPaint(button, count)
+    local api = Baganator.API
+    local item = M.bags[button:GetParent():GetID()] and M.bags[button:GetParent():GetID()][button:GetID()]
+    local details = { itemID = item and item.itemID, itemLink = item and item.link, itemCount = count or item and item.count }
+    for corner, list in pairs(api.corners) do
+        for _, id in ipairs(list) do
+            local setup = api.widgets[id]
+            if setup and not button.cornerPlugins[id] then
+                local widget = setup.onInit(button)
+                button.cornerPlugins[id] = widget
+                widget:SetParent(button)
+                widget:ClearAllPoints()
+                widget:SetPoint((corner:upper():gsub("_", "")), button, 2 * (widget.padding or 1), 0)
+            end
+        end
+    end
+    for _, widget in pairs(button.cornerPlugins) do widget:Hide() end
+    if not details.itemID then return end
+    for _, list in pairs(api.corners) do
+        for _, id in ipairs(list) do
+            local widget = button.cornerPlugins[id]
+            if widget and api.widgets[id].onUpdate(widget, details) then widget:Show(); break end
+        end
+    end
+end
+
+-- Bagnon copies class methods onto each button. Its bag and bank buttons reach
+-- the base Item.Update through ContainerItem's Super call, looked up each time.
+function M.bagnon()
+    local Item, ContainerItem = {}, {}
+    function Item.Update(button, info)
+        button.info = info or {}
+        button.hasItem = button.info.itemID and true
+    end
+    function ContainerItem.Update(button, ...) Bagnon.Item.Update(button, ...) end
+    Bagnon = { Item = Item, ContainerItem = ContainerItem }
+    return Bagnon
+end
+
+function M.bagnonButton(bag, slot, frameID)
+    local proxy = newFrame("Frame", nil, UIParent)
+    proxy:SetID(bag)
+    local button = newFrame("ItemButton", nil, proxy)
+    button.bag, button.frame, button.Update = bag, { id = frameID or "inventory" }, Bagnon.ContainerItem.Update
+    button:SetID(slot)
+    function button:GetBagID() return self:GetParent():GetID() end
+    function button:GetBag() return self.bag end
+    function button:GetFrameID() return self.frame.id end
+    function button:IsCached() return self.frame.offline == true end
+    return button
+end
+
+function M.bagnonUpdate(button)
+    local item = M.bags[button.bag] and M.bags[button.bag][button:GetID()]
+    button:Update(item and { itemID = item.itemID, stackCount = item.count, hyperlink = item.link } or {})
+end
+
 function M.reset(A)
     M.loadingBags = {}
     M.playerName, M.playerSurname, M.regionalNames, M.realm, M.playerGUID = nil, nil, nil, nil, nil
@@ -776,6 +904,7 @@ function M.reset(A)
     M.buyback, M.buybacks, M.money, M.secretPrice, M.failBuyback, M.rejectBuyback, M.reentrantBuyback = {}, {}, 10000, false, false, false, false
     M.bulkSale = nil
     M.deposited, M.depositAttempts, M.depositDelay, M.rejectDeposit, M.bankFull, M.bankUsable = {}, 0, nil, nil, nil, nil
+    M.mergeDeposits = nil
     for key, value in pairs(A.Protection) do
         if type(value) ~= "function" then A.Protection[key] = nil end
     end
@@ -789,7 +918,11 @@ function M.reset(A)
     A.Bags:RefreshCombatInput()
     A.Hover:Refresh()
     EUI_Bags = nil
-    if A.Ellesmere then A.Ellesmere.slots, A.Ellesmere.registered = {}, nil end
+    A.Bags.views, A.Ellesmere.registered = {}, nil
+    Baganator, Bagnon = nil, nil
+    A.Baganator.registered, A.Baganator.deferred, A.Bagnon.hooked = nil, nil, nil
+    GameTooltip:Hide()
+    GameTooltip.owner, GameTooltip.tooltipData, GameTooltip.lines = nil, nil, nil
     M.nativeClicks, M.menu = 0, nil
     A.inventory = {}
     A.Operations:Cancel()

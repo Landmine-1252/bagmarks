@@ -36,6 +36,14 @@ function A.Safe(value)
     return not issecretvalue or not issecretvalue(value)
 end
 
+-- For calls from another addon's paint loop: report a BagMarks error without
+-- stopping the rest of that addon's work.
+function A.Contain(fn, ...)
+    local ok, result = pcall(fn, ...)
+    if ok then return result end
+    geterrorhandler()(result)
+end
+
 function A.InCombat()
     return InCombatLockdown and InCombatLockdown()
 end

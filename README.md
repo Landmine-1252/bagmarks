@@ -1,6 +1,6 @@
 # BagMarks
 
-Mark an item where you already use it, in your bags. BagMarks can protect a favorite weapon, set junk aside for the next merchant, or prepare a letter of crafting supplies for an alt. It works with Blizzard bags and banks and with EllesmereUI Bags in WoW Forever.
+Mark an item where you already use it, in your bags. BagMarks can protect a favorite weapon, set junk aside for the next merchant, or prepare a letter of crafting supplies for an alt. It works with Blizzard bags and banks, EllesmereUI Bags, Baganator and Bagnon in WoW Forever.
 
 ![BagMarks marks on bag items](https://raw.githubusercontent.com/Landmine-1252/bagmarks/refs/heads/main/Media/ItemMarks.png)
 
@@ -84,9 +84,15 @@ At merchants, active Locked, Mail, Disenchant, Auction House and Bank marks also
 
 Right-click the minimap button or type **`/bm mode`**. Use your marking mouse button without holding a modifier. Right-click the minimap button again when you're done. Marking mode also ends on entering combat or reloading.
 
-In **Marking**, choose your mouse shortcut or switch its action to **Cycle marks**. Cycling visits only the features you use. You can also bind **Cycle hovered item** and change marks with a keypress. Both keyboard actions start unbound. An Ellesmere combined row opens the stack picker even in cycle mode. Its icon column must be visible in list view.
+In **Marking**, choose your mouse shortcut or switch its action to **Cycle marks**. Cycling visits only the features you use. You can also bind **Mark hovered item** to a free key: point at an item and press it to do what your click action does. Both keyboard actions start unbound. A combined row in Ellesmere or Baganator opens the stack picker even in cycle mode. Ellesmere's icon column must be visible in list view.
 
 **Appearance** controls icon style, size, position, and tooltip labels. Small and medium marks can sit in any corner of the item icon or in its center. You can hide the minimap button and open settings from the game's AddOns compartment or with **`/bm`**.
+
+## Use another bag addon
+
+Baganator and Bagnon show marks on their item icons, and the marking click works in their bags and bank. In Baganator, the mark is an icon corner widget named **BagMarks**, in the top right at first. Choose its corner in Baganator's settings; BagMarks' own icon position doesn't apply there. Only one widget shows in each corner, so a widget listed before BagMarks there can hide its mark and its click on that item. Other characters' bags, offline views and the guild bank show no marks.
+
+In any other bag addon, an item's tooltip shows its mark, and **Mark hovered item** marks the stack the tooltip names. Icons and marking clicks need Blizzard bags or a supported bag addon.
 
 ## Back up your settings
 

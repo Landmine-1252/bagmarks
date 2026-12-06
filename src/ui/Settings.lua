@@ -144,14 +144,14 @@ function S:CreateMarking(panel)
     self.mouseButton = choice("mouseButton", "Mouse button", -60, A.Interaction.buttons)
     self.markingAction = choice("markingAction", "Click action", -89, A.Interaction.actions)
     UI.Tip(self.modifier, "Modifier keys", "Marking Mode only reserves the mouse button while the mode is on.")
-    UI.Tip(self.markingAction, "Click action", "Cycle through your enabled marks or choose one from a menu.")
+    UI.Tip(self.markingAction, "Click action", "Cycle through your enabled marks or choose one from a menu. The Mark hovered item key does the same.")
     self.interactionHint = UI.Label(mouse, "", 14, -128, "GameFontHighlightSmall")
     local keys = UI.Panel(panel, 0, -171, w, 175)
     UI.Label(keys, "Keyboard shortcut", 14, -15, "GameFontNormal")
     self.bindingChoice = UI.MenuButton(keys, "", w - 218, 204, -9, function(owner)
         A.Bindings:StopCapture()
         MenuUtil.CreateContextMenu(owner, function(_, root)
-            for _, option in ipairs({ { A.Bindings.action, "Toggle marking mode" }, { A.Bindings.hoverAction, "Cycle hovered item" } }) do
+            for _, option in ipairs({ { A.Bindings.action, "Toggle marking mode" }, { A.Bindings.hoverAction, "Mark hovered item" } }) do
                 local action = option[1]
                 root:CreateRadio(option[2], function() return self.bindingAction == action end,
                     function() self.bindingAction = action; self:Refresh() end)
@@ -339,7 +339,7 @@ function S:RefreshMarking()
     for _, button in ipairs({ self.modifier, self.mouseButton, self.markingAction, self.bindingChoice }) do button:SetEnabled(menuEnabled) end
     self.interactionHint:SetText(A.Interaction:Hint())
     local hovering = self.bindingAction == A.Bindings.hoverAction
-    self.bindingChoice:SetText(hovering and "Cycle hovered item" or "Toggle marking mode")
+    self.bindingChoice:SetText(hovering and "Mark hovered item" or "Toggle marking mode")
     self.binding:SetText("Assigned key: " .. A.Bindings:Text(self.bindingAction))
     local bindingAllowed = not A.InCombat()
     self.bindButton:SetEnabled(bindingAllowed)
@@ -347,7 +347,8 @@ function S:RefreshMarking()
     self.restoreButton:SetEnabled(bindingAllowed)
     if not A.Bindings.capture or not A.Bindings.capture:IsShown() then
         self:SetBindingMessage(bindingAllowed and (hovering
-            and "Point at a stack and press the assigned key to cycle its mark.\nChoose a free key or move its existing binding in WoW settings."
+            and "Point at an item in any bag window and press the key to " .. (A.db.markingAction == "menu" and "open its mark menu." or "cycle its mark.")
+                .. "\nChoose a free key or move its existing binding in WoW settings."
             or "Press the assigned key to turn marking mode on or off.")
             or "Keybinding changes are available after combat.")
     end

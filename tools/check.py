@@ -40,7 +40,7 @@ bindings = ET.parse(root / "Bindings.xml").getroot()
 assert bindings.tag == "Bindings"
 registered = {binding.attrib["name"]: binding for binding in bindings.findall("Binding")}
 expected = {"BAGMARKS_TOGGLE_MODE": "BagMarks_ToggleMarkingMode",
-            "BAGMARKS_CYCLE_HOVERED": "BagMarks_CycleHoveredItem"}
+            "BAGMARKS_CYCLE_HOVERED": "BagMarks_MarkHoveredItem"}
 assert len(bindings) == len(registered) == len(expected)
 assert registered.keys() == expected.keys()
 for name, callback in expected.items():

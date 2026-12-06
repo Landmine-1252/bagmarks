@@ -1,5 +1,15 @@
 # BagMarks Changelog
 
+## 1.7.7 - Baganator, Bagnon and other bag addons
+
+- BagMarks works with **Baganator** and **Bagnon**. Before, it drew marks and took marking clicks only in Blizzard bags and EllesmereUI Bags, so with another bag addon it seemed to do nothing. Now marks appear on their item icons, and the marking click and marking mode work in their bags and bank. Other characters' bags, offline views and the guild bank show no marks.
+- In Baganator, the mark is an icon corner widget named **BagMarks**, in the top right at first. Choose its corner in Baganator's settings. Each corner shows one widget, so a widget listed before BagMarks in its corner can hide BagMarks' mark and click on an item. A category that combines identical stacks opens the stack picker and shows a mark only when every matching stack has it.
+- In any other bag addon, an item's tooltip shows its mark, and **Mark hovered item** marks the stack you point at.
+- **Cycle hovered item** is now **Mark hovered item**. It does what your **Click action** does: it opens the mark menu, or cycles marks if you chose **Cycle marks**. It works in any bag window without marking mode, and a key you already assigned keeps working. Before, it always cycled, and only in Blizzard bags and EllesmereUI Bags.
+- If a mark or click looks wrong in your bag addon, run **`/bm debug`** and include the addon's name and version in your report. The report now says whether Baganator and Bagnon are connected.
+- Depositing a Bank stack onto a stack of the same item already in your bank no longer marks that stack as changed. Before, its tooltip said **Stack changed. Reapply a mark to allow BagMarks helpers.**, even after you took it out, and item rules skipped items that joined it later. For example, with **Herbs → Bank**, herbs you gathered onto that stack weren't marked Bank. This affected automatic deposits, **Deposit Marked Items**, and Bank stacks you moved into the bank yourself.
+- A stack that earlier versions marked as changed this way stays changed. Choose **Clear Mark** in its menu to clear it.
+
 ## 1.7.6 - Guild bank and profession materials
 
 - New **Guild bank** recipient. Enter your guild bank character under **Mail → Specialist recipients**, then choose **Guild bank** from **Choose** in an item rule, or type `Guild bank` as its recipient. For example, **Name contains "Recipe" → Mail → Guild bank** sends every recipe to the guild bank. Rules follow the guild bank's name, so changing it moves every guild bank rule at once. While no guild bank is set, those items stay in your bags and their tooltip says why. The guild bank character keeps what these rules send.

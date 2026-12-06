@@ -5,7 +5,7 @@ local Bindings = { action = "BAGMARKS_TOGGLE_MODE", hoverAction = "BAGMARKS_CYCL
 A.Bindings = Bindings
 BINDING_HEADER_BAGMARKS = "BagMarks"
 BINDING_NAME_BAGMARKS_TOGGLE_MODE = "Toggle Item Marking Mode"
-BINDING_NAME_BAGMARKS_CYCLE_HOVERED = "Cycle hovered item's mark"
+BINDING_NAME_BAGMARKS_CYCLE_HOVERED = "Mark hovered item"
 
 -- Named entry points called by Bindings.xml. Defining actions does not assign
 -- keys, so both commands remain unbound until the player chooses a shortcut.
@@ -13,8 +13,9 @@ function BagMarks_ToggleMarkingMode()
     if A.ready then A.ToggleMode() end
 end
 
-function BagMarks_CycleHoveredItem()
-    if A.ready then A.Hover:Cycle() end
+-- BAGMARKS_CYCLE_HOVERED keeps its first name so keys players assigned carry over.
+function BagMarks_MarkHoveredItem()
+    if A.ready then A.Hover:Mark() end
 end
 
 function Bindings:Keys(action)

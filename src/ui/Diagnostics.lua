@@ -87,6 +87,9 @@ function Diagnostics:Report(itemID)
             .. "; icons=" .. value(A.db.overlays) .. "; labels=" .. value(A.db.tooltips),
         "EllesmereRegistered=" .. value(A.Ellesmere.registered ~= nil),
         "EllesmereRefreshEnabled=" .. value(EUI_Bags and EUI_Bags.refreshEnabled),
+        "Baganator: loaded=" .. value(Baganator ~= nil) .. ", registered=" .. value(A.Baganator.registered == true)
+            .. ", inCorner=" .. value(A.Baganator:Active() == true)
+            .. "; Bagnon: loaded=" .. value(Bagnon ~= nil) .. ", hooked=" .. value(A.Bagnon.hooked == true),
         "Contexts: merchant=" .. value(A.merchantOpen) .. ", mail=" .. value(A.mailOpen)
             .. ", trade=" .. value(A.tradeOpen) .. ", bank=" .. value(A.bankOpen) .. ", auction=" .. value(A.auctionOpen),
         "LiveMailbox=" .. value(mailbox) .. "; riskyContext=" .. value(risk),

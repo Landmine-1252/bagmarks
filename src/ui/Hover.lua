@@ -1,4 +1,6 @@
--- The hover key cycles one readable item independently of mouse marking mode.
+-- The hover key marks one readable item independently of mouse marking mode,
+-- with the same Click action as the mouse shortcut. It also works in bag
+-- windows BagMarks does not draw on, through the item tooltip they show.
 -- The passive pointer badge describes mode-based mouse clicks only.
 local _, A = ...
 local Hover = {}
@@ -12,12 +14,25 @@ function Hover:Available()
         and not (SpellIsTargeting and SpellIsTargeting())
 end
 
-function Hover:Item()
+-- The item a bag addon's button describes in its own GameTooltip. Only the
+-- tooltip's item GUID counts, read again from the bags. A name, link or item
+-- ID could match another copy.
+function Hover:TooltipItem(owner)
+    if not GameTooltip:IsShown() or GameTooltip:GetOwner() ~= owner
+        or type(GameTooltip.GetPrimaryTooltipData) ~= "function" then return end
+    local ok, data = pcall(GameTooltip.GetPrimaryTooltipData, GameTooltip)
+    if not ok or not A.Safe(data) or type(data) ~= "table" or not A.Safe(data.guid) or type(data.guid) ~= "string" then return end
+    return A.API:Find(data.guid, true, true)
+end
+
+-- anyBag also accepts buttons BagMarks does not draw on, identified by their
+-- tooltip. Mouse marking mode cannot click those, so its badge leaves them out.
+function Hover:Item(anyBag)
     if not self:Available() or not GetMouseFoci then return end
     local foci = GetMouseFoci()
     if not A.Safe(foci) or type(foci) ~= "table" then return end
-    -- Resolve only the foreground focus and its ancestors. Never use a stale
-    -- tooltip or search behind a menu/window for an item to change.
+    -- Resolve only the foreground focus and its ancestors. Never search behind
+    -- a menu/window, and use a tooltip only while one of them owns it.
     local focus = foci[1]
     -- Bound the parent walk so an unexpected addon frame hierarchy cannot loop.
     for _ = 1, 16 do
@@ -31,17 +46,21 @@ function Hover:Item()
             if item then return button, item end
             return
         end
+        if anyBag then
+            local item = self:TooltipItem(focus)
+            if item then return focus, item end
+        end
         if not focus.GetParent then return end
         focus = focus:GetParent()
     end
 end
 
-function Hover:Cycle()
-    local button, item = self:Item()
+function Hover:Mark()
+    local button, item = self:Item(true)
     if not item then return end
-    local shown = A.Ellesmere and A.Ellesmere.slots[button]
-    if shown and shown.total then A.Ellesmere:OpenGroup(button, item)
-    else A.Interaction:Cycle(button, item) end
+    local shown = A.Bags.views[button]
+    if shown and shown.total then A.Bags:OpenGroup(button, item)
+    else A.Interaction:Mark(button, item) end
 end
 
 function Hover:Position()

@@ -188,7 +188,7 @@ return function(M, A, test, eq, mark)
         M.bagnonUpdate(marked); M.bagnonUpdate(plain)
         local overlay = A.Bags.overlays[marked]
         eq(overlay.icon:IsShown(), true); eq(A.Bags.overlays[plain].icon:IsShown(), false)
-        eq(overlay:GetParent(), UIParent); eq(overlay.icon:GetParent(), marked)
+        eq(overlay:GetParent(), marked); eq(overlay.icon:GetParent(), marked)
         A.SetOption("iconSize", "full"); eq(overlay.icon.layer, "ARTWORK"); eq(overlay.icon.sublevel, -1)
         modifiers(true)
         A.Bags.overlays[plain]:Fire("OnClick", "RightButton")

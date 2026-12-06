@@ -35,6 +35,54 @@ return function(M, A, test, eq, mark)
         eq(A.mode, false); eq(M.menu, nil)
     end)
 
+    -- Like the client, give a click to the highest click-enabled frame under
+    -- the pointer: higher strata first, then higher frame level. A frame lets
+    -- the mouse buttons it passes through reach the frames below it.
+    local strata = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5 }
+    local function click(mouse, frames)
+        local target
+        for _, frame in ipairs(frames) do
+            local passes = false
+            for _, other in ipairs(frame.passthrough or {}) do passes = passes or other == mouse end
+            local rank = strata[frame:GetFrameStrata()] * 100000 + frame:GetFrameLevel()
+            if frame:IsVisible() and frame.mouse ~= false and not passes
+                and (not target or rank > strata[target:GetFrameStrata()] * 100000 + target:GetFrameLevel()) then
+                target = frame
+            end
+        end
+        target:Fire("OnClick", mouse)
+    end
+
+    test("marking clicks reach BagMarks after Blizzard raises its bag window", function()
+        M.item("Item-A", 0, 1)
+        A.db.modifier = "SHIFT"
+        -- Blizzard's slots live in a toplevel bag window. The client raises it
+        -- when the bag opens and whenever it is clicked.
+        local window = CreateFrame("Frame", nil, UIParent)
+        local button = M.button(0, 1)
+        button:SetParent(window)
+        button:SetScript("OnClick", function() M.nativeClicks = M.nativeClicks + 1 end)
+        A.Bags:Discover(); M.mouseFoci = { button }
+        local overlay = A.Bags.overlays[button]
+        local function raise() window:SetFrameLevel(window:GetFrameLevel() + 50) end
+        -- Item Marking Mode, then the bag window is reopened or clicked.
+        A.ToggleMode(); raise()
+        click("RightButton", { button, overlay })
+        eq(M.menu.owner, button); eq(M.nativeClicks, 0)
+        M.menu = nil; A.ToggleMode()
+        -- Shift + Right Click, with the window raised after the Shift repaint.
+        M.shift = true; A.eventFrame:Fire("OnEvent", "MODIFIER_STATE_CHANGED"); raise()
+        click("RightButton", { button, overlay })
+        eq(M.menu.owner, button); eq(M.nativeClicks, 0)
+        -- Other clicks still reach the slot.
+        M.shift = false; A.eventFrame:Fire("OnEvent", "MODIFIER_STATE_CHANGED")
+        click("RightButton", { button, overlay }); eq(M.nativeClicks, 1)
+        assert(A.Diagnostics:Report():find("MarkingClicks: caught=2, missed=0", 1, true))
+        -- /bm debug counts a marking click that reaches the slot instead.
+        M.shift = true; button:Fire("OnClick", "RightButton"); eq(M.nativeClicks, 2)
+        assert(A.Diagnostics:Report():find("MarkingClicks: caught=2, missed=1", 1, true))
+    end)
+
     test("hover shortcut rereads pooled slots and leaves moved copies alone", function()
         A.SetOption("markingAction", "cycle")
         mark("Item-Moved", 0, 1, "mail")

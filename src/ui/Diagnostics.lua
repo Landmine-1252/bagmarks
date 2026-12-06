@@ -128,6 +128,7 @@ function Diagnostics:Report(itemID)
             .. "; icons=" .. value(A.db.overlays) .. "; labels=" .. value(A.db.tooltips),
         blizzardBags(),
         itemButtons(),
+        "MarkingClicks: caught=" .. A.Bags.clicks.caught .. ", missed=" .. A.Bags.clicks.missed,
         "EllesmereRegistered=" .. value(A.Ellesmere.registered ~= nil),
         "EllesmereRefreshEnabled=" .. value(EUI_Bags and EUI_Bags.refreshEnabled),
         "Baganator: loaded=" .. value(Baganator ~= nil) .. ", registered=" .. value(A.Baganator.registered == true)

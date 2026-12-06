@@ -1,5 +1,10 @@
 # BagMarks Changelog
 
+## 1.8.0 - Marking clicks in Blizzard's bags
+
+- **Marking clicks now work in Blizzard's own bags.** Without a bag addon, your marking click (**Ctrl + Shift + Right Click** by default) and clicks in **Item Marking Mode** went to the bag slot instead of BagMarks, so no menu opened and no mark changed. The **Mark hovered item** key and Ellesmere's bags were not affected. The same change applies to Baganator and Bagnon.
+- **`/bm debug`** now counts your marking clicks: how many reached BagMarks, and how many reached the bag slot instead.
+
 ## 1.7.9 - Better problem reports
 
 - **`/bm debug`** helps more with problem reports. It now shows whether BagMarks is connected to Blizzard's bags, how many item slots carry its marks in Blizzard's bags and in a supported bag addon, your **Toggle Item Marking Mode** and **Mark hovered item** keys, and the names of your other loaded addons. If BagMarks seems to do nothing, open your bags, run `/bm debug`, and include the report.

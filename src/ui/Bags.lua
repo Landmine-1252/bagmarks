@@ -7,8 +7,11 @@
 -- hold only some of the matching stacks. host is an icon-sized frame the mark
 -- follows instead of the button (Ellesmere's list rows). widget means the bag
 -- addon draws the mark itself, in one of its icon corners (Baganator).
+-- clicks counts marking clicks our input caught and those that reached the
+-- item button instead (missed), for /bm debug.
 local _, A = ...
-local Bags = { overlays = {}, inputOwners = {}, views = {}, hooks = {}, combatSlots = setmetatable({}, { __mode = "k" }) }
+local Bags = { overlays = {}, inputOwners = {}, views = {}, hooks = {}, combatSlots = setmetatable({}, { __mode = "k" }),
+    clicks = { caught = 0, missed = 0 } }
 A.Bags = Bags
 
 -- Where a button points now. A bank tab button names its tab and slot, and
@@ -122,6 +125,7 @@ function Bags:Click(overlay, mouseButton)
     -- The marking gesture takes precedence over a lock guard so the player can
     -- clear a mark. All other captured clicks are warnings, never forwarded uses.
     if A.Interaction:Matches(mouseButton) then
+        self.clicks.caught = self.clicks.caught + 1
         if item and shown and shown.total then self:OpenGroup(overlay.owner, item)
         elseif item then A.Interaction:Mark(overlay.owner, item)
         else A.Print("No readable item GUID is available for this slot. No mark was saved.") end
@@ -233,9 +237,13 @@ end
 
 function Bags:Layout(button, overlay)
     local shown = self.views[button]
-    local host = shown and shown.host or UIParent
-    -- EUI's host inherits scroll clipping and hidden/offline-view visibility.
-    -- Its list-row host covers the icon, not the full width of the row.
+    -- The input stays inside the item button's own frame tree. Bag windows are
+    -- toplevel: the client raises one when it opens or is clicked, lifting all
+    -- it contains above frames outside it, so an input under UIParent would
+    -- end up below the button. EUI's host also inherits scroll clipping and
+    -- hidden/offline-view visibility. Its list-row host covers the icon, not
+    -- the full width of the row.
+    local host = shown and shown.host or button
     if overlay:GetParent() ~= host then overlay:SetParent(host) end
     overlay:SetScale(button:GetEffectiveScale() / host:GetEffectiveScale())
     overlay:SetAllPoints(button)
@@ -280,7 +288,7 @@ function Bags:Attach(button, force)
     end
     if not overlay then
         -- Independent, insecure frames. Never replace Blizzard scripts or secure functions.
-        overlay = CreateFrame("Button", nil, UIParent)
+        overlay = CreateFrame("Button", nil, button)
         if not overlay.SetPassThroughButtons or not overlay.SetMouseMotionEnabled then
             overlay:Hide()
             return
@@ -300,6 +308,11 @@ function Bags:Attach(button, force)
         button:HookScript("OnShow", function() Bags:Update(button) end)
         button:HookScript("OnEnter", function()
             if Bags.combatDriver and Bags.combatDriver:IsShown() then Bags:RefreshCombatInput() end
+        end)
+        -- A marking click that reaches the item button missed our input.
+        -- Nothing on screen shows that, so /bm debug counts it.
+        button:HookScript("OnClick", function(_, mouse)
+            if A.Interaction:Matches(mouse) then Bags.clicks.missed = Bags.clicks.missed + 1 end
         end)
         self.overlays[button] = overlay
         self.inputOwners[overlay] = button

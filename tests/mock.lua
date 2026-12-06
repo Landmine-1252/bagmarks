@@ -49,10 +49,12 @@ function Frame:GetEffectiveScale() return (self.scale or 1) * (self.parent and s
 function Frame:SetScale(scale) self.scale = scale end
 function Frame:SetFrameStrata(s) self.strata = s end
 function Frame:GetFrameStrata() return self.strata or (self.parent and self.parent:GetFrameStrata()) or "MEDIUM" end
-function Frame:SetFrameLevel(l) self.level = l end
+-- Like the client, a frame keeps its level relative to its parent: raising a
+-- window raises everything inside it, but nothing parented elsewhere.
+function Frame:SetFrameLevel(l) self.levelOffset = l - (self.parent and self.parent:GetFrameLevel() or 0) end
 function Frame:SetAlpha(alpha) self.alpha = alpha end
 function Frame:GetAlpha() return self.alpha or 1 end
-function Frame:GetFrameLevel() return self.level or (self.parent and self.parent:GetFrameLevel() + 1) or 1 end
+function Frame:GetFrameLevel() return (self.parent and self.parent:GetFrameLevel() or 0) + (self.levelOffset or 1) end
 function Frame:SetToplevel(value) self.toplevel = value end
 function Frame:SetClampedToScreen(value) self.clamped = value end
 function Frame:SetMovable(value) self.movable = value end
@@ -932,7 +934,7 @@ function M.reset(A)
     A.mode, A.merchantOpen, A.mailOpen, A.bankOpen, A.tradeOpen, A.pendingRefresh = false, false, false, false, false, false
     A.auctionOpen = false
     A.Mail:Close()
-    A.Bags.overlays, A.Bags.inputOwners = {}, {}
+    A.Bags.overlays, A.Bags.inputOwners, A.Bags.clicks = {}, {}, { caught = 0, missed = 0 }
     A.Bags:RefreshCombatInput()
     A.Hover:Refresh()
     EUI_Bags = nil

@@ -663,15 +663,19 @@ end
 -- A conflicting split/merge still needs review because the client gives no lineage.
 -- A marked stack that grows while no other copy shrinks gained units from
 -- outside the bags (loot, crafting, a vendor, mail), so it keeps its mark.
+-- So does one that took units only from stacks with the same mark, as when a
+-- sort combines two Mail stacks.
 -- Units that overflow into a new stack join the mark the item's earlier
 -- carried stacks all share.
 function Store:Reconcile(items, scope)
     if A.readOnly then return end
     local previous, diminished = A.char.observed, {}
-    -- Item IDs whose units left a stack. Units still on the cursor after an
-    -- earlier scan may land in a marked stack during this one.
+    -- Item IDs whose units left a stack, with the mark all those stacks shared,
+    -- or true when one was unmarked, marked differently or needed review.
+    -- Units still on the cursor after an earlier scan may land in a marked
+    -- stack during this one.
     local moved = {}
-    for id in pairs(self.movingIDs or {}) do moved[id] = true end
+    for id, mark in pairs(self.movingIDs or {}) do moved[id] = mark end
     -- Letters can carry a character's own outgoing items back to it.
     local fromInbox = A.mailOpen and A.Mail.received
     local carried = {}
@@ -730,7 +734,10 @@ function Store:Reconcile(items, scope)
         -- A readable stack can shrink even while another slot is loading.
         -- An unseen stack in a partial bag is still a possible split source.
         local left = (current and current.count < old.count) or (not current and scope[old.bag] ~= nil)
-        if left then moved[old.itemID] = true end
+        if left then
+            local mark, seen = not A.char.review[guid] and state or true, moved[old.itemID]
+            moved[old.itemID] = (seen == nil or seen == mark) and mark or true
+        end
         if (state or A.char.review[guid]) and left then
             local source = diminished[old.itemID]
             -- true records an uncertain or mixed source, even if another source agrees.
@@ -768,13 +775,16 @@ function Store:Reconcile(items, scope)
                 observed.pendingRule = true
                 pendingIDs[item.itemID] = true
             end
+            -- Units that came only from stacks with this mark keep it. Mail
+            -- taken from the inbox could have joined an outgoing stack too.
+            local sameMark = growing and state and moved[item.itemID] == state and not (fromInbox and A.IsMailMark(state))
             if rule and (not state or state == rule) and (not source or source == rule) then
                 if not state and not A.char.review[guid] then
                     A.char.marks[guid] = { state = rule, itemID = item.itemID }
                     -- Protection reads this index, so a rule's Locked mark guards at once.
                     if rule == "locked" then self.lockedGUIDs[guid] = true end
                 end
-            elseif source or (growing and state and (moved[item.itemID] or (fromInbox and A.IsMailMark(state)))) then
+            elseif not sameMark and (source or (growing and state and (moved[item.itemID] or (fromInbox and A.IsMailMark(state))))) then
                 A.char.review[guid] = true
             elseif not old and not state and not pending and not moved[item.itemID] and A.API:IsCarriedBag(item.bag)
                 and settled(item.bag) and not ruleDecides(item) then

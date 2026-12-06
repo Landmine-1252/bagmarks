@@ -1,5 +1,10 @@
 # BagMarks Changelog
 
+## 1.7.8 - Combined stacks keep their marks
+
+- Combining two stacks with the same mark no longer dims it. For example, when a bag sort tops up one Mail stack from another, the combined stack keeps its bright mark and still goes in your mail. Before, its mark turned grey and its tooltip said **Stack changed. Choose Keep mark in its menu to allow BagMarks helpers.**, so mailing, selling and depositing skipped it until you chose **Keep mark**. A mark still dims when items join from a stack with no mark or a different mark, or from mail you take from the inbox.
+- Stacks that earlier versions dimmed this way stay dimmed. Choose **Keep mark** in a stack's menu, or **Keep marks on all changed stacks**, to restore them.
+
 ## 1.7.7 - Baganator, Bagnon and other bag addons
 
 - BagMarks works with **Baganator** and **Bagnon**. Before, it drew marks and took marking clicks only in Blizzard bags and EllesmereUI Bags, so with another bag addon it seemed to do nothing. Now marks appear on their item icons, and the marking click and marking mode work in their bags and bank. Other characters' bags, offline views and the guild bank show no marks.

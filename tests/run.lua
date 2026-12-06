@@ -197,6 +197,52 @@ test("a marked stack needs review when another stack of the item merges into it"
     eq(A.char.review["Item-J"], nil)
 end)
 
+test("stacks that share a mark keep it when a sort or drag merges them", function()
+    for i, state in ipairs({ "junk", "mail", "bank" }) do
+        local id = 700 + i
+        local target = mark("Item-T" .. i, 0, i, state, { count = 12, itemID = id })
+        mark("Item-S" .. i, 1, i, state, { count = 6, itemID = id })
+        local last = mark("Item-L" .. i, 1, i + 10, state, { count = 9, itemID = id })
+        -- One stack vanishes into the target, which then tops up from another.
+        M.bags[1][i] = nil; target.count = 18; A.Store:RefreshInventory()
+        eq(A.char.review["Item-T" .. i], nil, state .. " absorbed")
+        target.count, last.count = 20, 7; A.Store:RefreshInventory()
+        eq(A.char.review["Item-T" .. i], nil, state .. " topped up")
+        assert(A.Store:Eligible(A.API:Read(0, i), state), state)
+    end
+    -- Units carried on the cursor between scans keep the mark of the stack they left.
+    local target = mark("Item-CT", 0, 5, "mail", { count = 5, itemID = 710 })
+    local source = mark("Item-CS", 0, 6, "mail", { count = 6, itemID = 710 })
+    source.count = 3; M.cursor = { item = { guid = "Item-CS", itemID = 710, count = 3 }, bag = 0, slot = 6 }
+    A.Store:RefreshInventory()
+    M.cursor = nil; target.count = 8; A.Store:RefreshInventory()
+    eq(A.char.review["Item-CT"], nil, "carried on the cursor")
+end)
+
+test("a merge still needs review when a source was unmarked, changed or marked differently", function()
+    local target = mark("Item-T", 0, 1, "junk", { count = 5 })
+    local matching = mark("Item-M", 0, 2, "junk", { count = 6 })
+    local plain = M.item("Item-P", 0, 3, { count = 4 }); A.Store:RefreshInventory()
+    -- An unmarked stack gave units in the same scan as a matching one.
+    matching.count, plain.count, target.count = 4, 2, 9; A.Store:RefreshInventory()
+    eq(A.char.review["Item-T"], true, "unmarked source")
+    -- A matching stack that was waiting for review.
+    A.Store:Set(A.API:Read(0, 1), "junk"); A.char.review["Item-M"] = true
+    matching.count, target.count = 2, 11; A.Store:RefreshInventory()
+    eq(A.char.review["Item-T"], true, "changed source")
+    -- A stack with another mark.
+    A.Store:Set(A.API:Read(0, 1), "junk"); A.Store:Set(A.API:Read(0, 2), "mail")
+    matching.count, target.count = 1, 12; A.Store:RefreshInventory()
+    eq(A.char.review["Item-T"], true, "other mark")
+    -- During an inbox visit, a matching Mail stack doesn't account for all the units.
+    local outgoing = mark("Item-O", 1, 1, "mail", { count = 5, itemID = 300 })
+    local other = mark("Item-O2", 1, 2, "mail", { count = 5, itemID = 300 })
+    A.mailOpen, A.Mail.received = true, true
+    other.count, outgoing.count = 2, 8; A.Store:RefreshInventory()
+    A.mailOpen, A.Mail.received = false, nil
+    eq(A.char.review["Item-O"], true, "inbox visit")
+end)
+
 test("units split onto the cursor in one scan still need review when dropped in a marked stack", function()
     local junk = mark("Item-J", 0, 1, "junk", { count = 5 })
     local plain = M.item("Item-P", 0, 2, { count = 6 }); A.Store:RefreshInventory()

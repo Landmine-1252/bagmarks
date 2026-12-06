@@ -245,6 +245,11 @@ C_AddOns = { GetAddOnMetadata = function(name, key)
         if value then return value end
     end
 end }
+-- M.addons lists installed addons as { name, loaded }.
+M.addons = {}
+function C_AddOns.GetNumAddOns() return #M.addons end
+function C_AddOns.GetAddOnInfo(index) return M.addons[index].name end
+function C_AddOns.IsAddOnLoaded(index) return M.addons[index].loaded end
 C_MerchantFrame = { SellAllJunkItems = function() if M.bulkSale then M.bulkSale() end end }
 ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
 local function at(bag, slot) return M.bags[bag] and M.bags[bag][slot] end
@@ -690,6 +695,18 @@ function hooksecurefunc(object, method, callback)
 end
 ContainerFrameItemButtonMixin = { Initialize = function(button, _, bag, slot) button.bag, button.slot = bag, slot end }
 ContainerFrameMixin = { UpdateItems = function() end }
+-- Blizzard creates its bag windows at UI load, before any addon, and each
+-- copies ContainerFrameMixin's functions then.
+ContainerFrameContainer = newFrame("Frame", "ContainerFrameContainer", UIParent)
+ContainerFrameContainer.ContainerFrames = {}
+for i = 1, 2 do
+    local window = newFrame("Frame", "ContainerFrame" .. i, ContainerFrameContainer)
+    window.UpdateItems = ContainerFrameMixin.UpdateItems
+    ContainerFrameContainer.ContainerFrames[i] = window
+end
+ContainerFrameCombinedBags = newFrame("Frame", "ContainerFrameCombinedBags", UIParent)
+ContainerFrameCombinedBags.UpdateItems = ContainerFrameMixin.UpdateItems
+ContainerFrameSettingsManager = { IsUsingCombinedBags = function() return M.combinedBags == true end }
 BankPanelItemButtonMixin = { Refresh = function() end }
 M.containers, M.bankButtons = {}, {}
 function ContainerFrameUtil_EnumerateContainerFrames() return ipairs(M.containers) end
@@ -888,6 +905,7 @@ function M.reset(A)
     M.time, M.bindings, M.overrides, M.bindingSet, M.savedBindingSet = 0, {}, nil, 1, nil
     M.cursor, M.rejectSale, M.rejectMail, M.combat, M.alt, M.ctrl, M.shift, M.targeting, M.failKey = nil, nil, nil, false, false, false, false, false, nil
     M.containers, M.bankButtons, M.reads = {}, {}, 0
+    M.addons, M.combinedBags = {}, nil
     M.mouseFoci, M.keyboardFocus = {}, nil
     M.saleAttempts = 0
     M.used, M.groundTarget = {}, false

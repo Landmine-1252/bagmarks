@@ -50,6 +50,45 @@ local function professionList()
     return #names > 0 and table.concat(names, ",") or "none"
 end
 
+-- Whether BagMarks found Blizzard's bags. Each bag window it hooked directly
+-- is a frame key in Bags.hooks; the other hooks have string keys.
+local function blizzardBags()
+    local hooks, windows = A.Bags.hooks, 0
+    for key in pairs(hooks) do
+        if type(key) == "table" then windows = windows + 1 end
+    end
+    local settings = ContainerFrameSettingsManager
+    return "BlizzardBags: slotHook=" .. value(hooks["bag-init"] == true) .. ", windowHooks=" .. windows
+        .. ", bankHook=" .. value(hooks["bank-item"] == true) .. ", tooltipHook=" .. value(hooks.tooltip == true)
+        .. ", combined=" .. value(settings and read(settings.IsUsingCombinedBags, settings))
+end
+
+-- Item buttons that carry BagMarks' marks and clicks, and how many show now:
+-- Blizzard's own, and those of a supported bag addon.
+local function itemButtons()
+    local count = { blizzard = 0, blizzardShown = 0, addon = 0, addonShown = 0 }
+    for button in pairs(A.Bags.overlays) do
+        local kind = A.Bags.views[button] and "addon" or "blizzard"
+        count[kind] = count[kind] + 1
+        if read(button.IsVisible, button) then count[kind .. "Shown"] = count[kind .. "Shown"] + 1 end
+    end
+    return "ItemButtons: Blizzard=" .. count.blizzard .. " (shown " .. count.blizzardShown .. "), bag addon="
+        .. count.addon .. " (shown " .. count.addonShown .. ")"
+end
+
+-- Every other loaded addon, to spot conflicts. Names only, without Blizzard's.
+local function otherAddOns()
+    local names, total = {}, C_AddOns and read(C_AddOns.GetNumAddOns)
+    for index = 1, type(total) == "number" and total or 0 do
+        local name = read(C_AddOns.GetAddOnInfo, index)
+        if type(name) == "string" and name ~= A.name and not name:find("^Blizzard_") and read(C_AddOns.IsAddOnLoaded, index) then
+            names[#names + 1] = value(name)
+        end
+    end
+    table.sort(names)
+    return "OtherAddOns (" .. #names .. "): " .. (#names > 0 and table.concat(names, ", ") or "none")
+end
+
 local function lastQueue()
     local last = A.Operations.lastResult
     if not last then return "none" end
@@ -83,8 +122,12 @@ function Diagnostics:Report(itemID)
             .. ", AuctionHouse=" .. value(A.IsFeatureEnabled("auction")) .. ", Bank=" .. value(A.IsFeatureEnabled("bank")),
         "MarkingMode=" .. value(A.mode) .. "; gestureActive=" .. value(read(A.Interaction.Active, A.Interaction)),
         "Controls=" .. A.Interaction:Hint(),
+        "Keys: markingMode=" .. value(read(A.Bindings.Text, A.Bindings))
+            .. ", markHovered=" .. value(read(A.Bindings.Text, A.Bindings, A.Bindings.hoverAction)),
         "Theme=" .. value(A.db.theme) .. "; markSize=" .. value(A.MarkSize()) .. "; position=" .. value(A.db.iconPosition)
             .. "; icons=" .. value(A.db.overlays) .. "; labels=" .. value(A.db.tooltips),
+        blizzardBags(),
+        itemButtons(),
         "EllesmereRegistered=" .. value(A.Ellesmere.registered ~= nil),
         "EllesmereRefreshEnabled=" .. value(EUI_Bags and EUI_Bags.refreshEnabled),
         "Baganator: loaded=" .. value(Baganator ~= nil) .. ", registered=" .. value(A.Baganator.registered == true)
@@ -114,6 +157,7 @@ function Diagnostics:Report(itemID)
             .. ", composeVisible=" .. value(SendMailFrame and SendMailFrame:IsVisible() or false)
             .. ", waitingForSender=" .. value(A.Mail.pending and A.Mail.pending.waitingForSender or false),
         "LastQueue=" .. lastQueue(),
+        otherAddOns(),
     }
     if A.mailOpen and mailbox == false then
         lines[#lines + 1] = "Mailbox flag is stale: the client reports that mailing has ended."

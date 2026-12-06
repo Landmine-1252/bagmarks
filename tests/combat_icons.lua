@@ -45,6 +45,18 @@ return function(M, A, test, eq, mark)
         M.tick(0)
     end)
 
+    test("Blizzard bag windows made before BagMarks loaded still repaint its marks", function()
+        mark("Item-Keep", 0, 1, "locked"); M.tick(0)
+        eq(A.pendingRefresh, false)
+        -- Each window calls its own copy of UpdateItems, not ContainerFrameMixin's.
+        ContainerFrameCombinedBags:UpdateItems()
+        eq(A.pendingRefresh, "display", "combined bags")
+        M.tick(0)
+        ContainerFrameContainer.ContainerFrames[2]:UpdateItems()
+        eq(A.pendingRefresh, "display", "separate bag")
+        M.tick(0)
+    end)
+
     test("Shift + Left Click cycles a combat stack and passes other buttons and chords to the game", function()
         local _, button = slot(nil)
         M.bags[0][1].count = 5

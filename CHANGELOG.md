@@ -1,5 +1,9 @@
 # BagMarks Changelog
 
+## 1.7.9 - Better problem reports
+
+- **`/bm debug`** helps more with problem reports. It now shows whether BagMarks is connected to Blizzard's bags, how many item slots carry its marks in Blizzard's bags and in a supported bag addon, your **Toggle Item Marking Mode** and **Mark hovered item** keys, and the names of your other loaded addons. If BagMarks seems to do nothing, open your bags, run `/bm debug`, and include the report.
+
 ## 1.7.8 - Combined stacks keep their marks
 
 - Combining two stacks with the same mark no longer dims it. For example, when a bag sort tops up one Mail stack from another, the combined stack keeps its bright mark and still goes in your mail. Before, its mark turned grey and its tooltip said **Stack changed. Choose Keep mark in its menu to allow BagMarks helpers.**, so mailing, selling and depositing skipped it until you chose **Keep mark**. A mark still dims when items join from a stack with no mark or a different mark, or from mail you take from the inbox.

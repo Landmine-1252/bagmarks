@@ -485,7 +485,14 @@ function Bags:InstallHooks()
     hook("bag-init", ContainerFrameItemButtonMixin, "Initialize", function(button) self:Attach(button, true) end)
     -- Several Blizzard containers can repaint in one frame. Share the bag
     -- event's queued refresh while keeping individual slot reuse synchronous.
-    hook("bag-update", ContainerFrameMixin, "UpdateItems", function() A.QueueRefresh() end)
+    local function repaint() A.QueueRefresh() end
+    hook("bag-update", ContainerFrameMixin, "UpdateItems", repaint)
+    -- Blizzard creates its bag windows before BagMarks loads, and each keeps
+    -- the UpdateItems it copied from ContainerFrameMixin then. Hook each one too.
+    for _, window in ipairs(ContainerFrameContainer and ContainerFrameContainer.ContainerFrames or {}) do
+        hook(window, window, "UpdateItems", repaint)
+    end
+    hook(ContainerFrameCombinedBags, ContainerFrameCombinedBags, "UpdateItems", repaint)
     hook("bank-item", BankPanelItemButtonMixin, "Refresh", function(button) self:Attach(button, true) end)
     if not self.hooks.tooltip and TooltipDataProcessor and Enum and Enum.TooltipDataType then
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data) self:Tooltip(tooltip, data) end)

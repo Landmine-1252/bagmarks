@@ -77,6 +77,28 @@ return function(M, A, test, eq, mark)
         d:Open(); eq(A.Bindings.capture:IsShown(), false)
     end)
 
+    test("diagnostics show which bags carry BagMarks, its keys and the other loaded addons", function()
+        mark("Item-A", 0, 1, "locked"); M.item("Item-B", 0, 2)
+        local button = M.button(0, 1); A.Bags:Discover()
+        M.bindings.F = A.Bindings.hoverAction
+        M.addons = { { name = "Details", loaded = true }, { name = "BagMarks", loaded = true },
+            { name = "Blizzard_Unlisted", loaded = true }, { name = "AdiBags", loaded = false }, { name = "Atlas", loaded = true } }
+        local report = A.Diagnostics:Report()
+        contains(report, "Keys: markingMode=Unbound, markHovered=F")
+        contains(report, "BlizzardBags: slotHook=true, windowHooks=3, bankHook=true, tooltipHook=true, combined=false")
+        contains(report, "ItemButtons: Blizzard=1 (shown 1), bag addon=0 (shown 0)")
+        contains(report, "OtherAddOns (2): Atlas, Details")
+        -- Closed Blizzard bags, combined bags, and a supported bag addon's button.
+        button:Hide(); M.combinedBags = true
+        M.bagnon(); A.Bags:InstallHooks()
+        M.bagnonUpdate(M.bagnonButton(0, 2))
+        report = A.Diagnostics:Report()
+        contains(report, "windowHooks=3, bankHook=true, tooltipHook=true, combined=true")
+        contains(report, "ItemButtons: Blizzard=1 (shown 0), bag addon=1 (shown 1)")
+        M.addons = {}
+        contains(A.Diagnostics:Report(), "OtherAddOns (0): none")
+    end)
+
     test("diagnostics remain available in combat without scanning or changing holds", function()
         local item = sleeping({ held = true })
         M.combat = true

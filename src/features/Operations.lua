@@ -202,6 +202,16 @@ function Ops:AutoSellJunk()
     C_Timer.After(.2, start)
 end
 
+-- Sales need Blizzard's merchant window, which also holds the Sell Marked Junk
+-- button. Another addon can hide it and show its own vendor window instead.
+-- Say why once per session, when that leaves sellable Junk in the bags.
+function Ops:CheckMerchantWindow()
+    if self.windowNotice or not A.merchantOpen or (MerchantFrame and MerchantFrame:IsShown()) or self.job then return end
+    if #self:CollectJunk(1) == 0 then return end
+    self.windowNotice = true
+    A.Print("Another addon has hidden Blizzard's merchant window, so BagMarks can't sell your Junk. Switch to Blizzard's window to sell it.")
+end
+
 function Ops:PreviewJunk()
     if not A.IsFeatureEnabled("junk") then return end
     if not A.API:MerchantReady() then A.Print("Open the merchant's Buy tab with an empty cursor, outside combat."); return end
@@ -687,7 +697,7 @@ function Ops:CreateButtons()
         end)
         self.sellButton:ClearAllPoints()
         self.sellButton:SetPoint("TOPLEFT", MerchantFrame, "BOTTOMLEFT", 14, -3)
-        A.UI.Tip(self.sellButton, "Sell Marked Junk", "Preview up to 12 Junk stacks in bags that allow junk selling. During an automatic sale, click Stop Selling to keep the remaining items.")
+        A.UI.Tip(self.sellButton, "Sell Marked Junk", "List up to 12 Junk stacks and their value, then confirm to sell them. During an automatic sale, this button stops it.")
     end
     if SendMailFrame and not self.mailButton and A.Mail:Available() then
         self.mailButton = A.UI.Button(SendMailFrame, "Attach Marked Items", 160, 0, 0, function()

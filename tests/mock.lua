@@ -946,7 +946,7 @@ function M.reset(A)
     M.nativeClicks, M.menu = 0, nil
     A.inventory = {}
     A.Operations:Cancel()
-    A.Operations.notices, A.Operations.lastResult = {}, nil
+    A.Operations.notices, A.Operations.lastResult, A.Operations.windowNotice = {}, nil, nil
     M.saleDelay, M.attachInPlace = nil, false
     A.Bindings.history = {}
     A.Settings.bindingAction = A.Bindings.action

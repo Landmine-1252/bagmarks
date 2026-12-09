@@ -1,77 +1,47 @@
-# Building and uploading BagMarks
+# Packaging and release
 
-## Build the upload file
+## Build the ZIP
 
-From the repository root, run:
+From the repository root:
 
 ```sh
 make package
 ```
 
-This requires Python 3, Lua 5.1 and its compiler. If Lua is installed elsewhere:
-
-```sh
-make package LUA=/path/to/lua5.1 LUAC=/path/to/luac5.1
-```
-
-The result is **`dist/BagMarks-<version>.zip`**. The command runs static checks, the mocked addon tests, archive regression tests, and validation of the finished ZIP. A failed package validation leaves the previous ZIP intact. No game installation, other addon, or SavedVariables file is changed.
-
-`python3 tools/package.py` creates and validates the ZIP without running the Lua checks or regression suites. Use `make package` for a release.
+Add `LUA=/path/to/lua5.1 LUAC=/path/to/luac5.1` if yours have other names. This runs the checks and tests, then builds and verifies **`dist/BagMarks-<version>.zip`**. If verification fails, the previous ZIP stays. `python3 tools/package.py` builds the ZIP without the tests.
 
 ## Release from GitHub
 
-1. Set the version in `BagMarks.toc` and add its notes to `CHANGELOG.md`. The client and packager both read the TOC. Commit and push the changes to `main`, including the release workflow.
-2. Create and push a plain version tag such as `1.5.0` at that commit. You can leave the tag there until you are ready to release.
-3. On GitHub, open **Releases → Draft a new release**, select the existing tag, and enter the title and release notes.
-4. Click **Publish release** to start CI. Follow **Build and release** on the **Actions** tab. [Release workflow](../.github/workflows/release.yml)
+1. Set the version in `BagMarks.toc` and add a `## <version>` section to `CHANGELOG.md`. Commit and push to `main`.
+2. Tag that commit with the plain version, such as `1.8.1`, and push the tag.
+3. On GitHub, draft a release from the tag and publish it.
 
-The workflow subscribes only to `release.published`. It tests the tagged commit, checks that the tag matches the addon version and changelog, and builds the installable ZIP. After the checks pass, it attaches the ZIP to the published GitHub release and uploads the same build to CurseForge with that version’s changelog. Published prereleases appear as Beta on CurseForge. [GitHub release events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#release)
+Publishing starts [the release workflow](../.github/workflows/release.yml). It checks that the tag matches the TOC version and the changelog, runs `make package`, attaches the ZIP to the GitHub release, and uploads it to CurseForge project 1806693 for game version 1.60.1 with that version's changelog section. A prerelease uploads as Beta.
 
-### One-time setup
+The workflow needs a repository secret named `CURSEFORGE_TOKEN` with a [CurseForge API token](https://www.curseforge.com/account/api-tokens).
 
-- Save a CurseForge API token under **Settings → Secrets and variables → Actions → New repository secret** as `CURSEFORGE_TOKEN`. The GitHub release asset uses the built-in workflow token. [CurseForge API tokens](https://www.curseforge.com/account/api-tokens)
-- Disable or delete the old direct CurseForge packaging webhook in **Settings → Webhooks**. Revoke its old token. The new workflow uploads directly to BagMarks project **1806693** for **WoW Forever 1.60.1**. [CurseForge Upload API](https://support.curseforge.com/support/solutions/articles/9000197321-curseforge-upload-api)
+**If an upload fails,** open the run in **Actions** and choose **Re-run failed jobs**. The GitHub job checks an existing ZIP by size and SHA-256. The CurseForge job skips the upload if an earlier attempt of the same run succeeded. If the connection dropped mid-upload, check [the project's files](https://www.curseforge.com/wow/addons/bagmarks/files/all) before rerunning.
 
-### Retry an upload
+## Upload to CurseForge by hand
 
-Open the original publication run in **Actions** and choose **Re-run failed jobs**. The GitHub job verifies an existing ZIP by size and SHA-256. If the repository uses immutable releases, attach the locally built ZIP to the draft before publishing so CI can verify it. [GitHub release immutability](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
+Upload `dist/BagMarks-<version>.zip`, not GitHub's source ZIP or the Actions artifact. Choose game version **Forever 1.60.1**, not Classic or Retail. Paste that version's changelog section.
 
-The CurseForge job reports the file ID after a successful upload and skips a previously successful upload on a rerun of that publication. If the connection dropped before it received a response, check the project’s files before retrying. [BagMarks files](https://www.curseforge.com/wow/addons/bagmarks/files/all)
-
-## Manual upload to CurseForge
-
-1. Open the existing BagMarks project for World of Warcraft.
-2. Upload **`dist/BagMarks-<version>.zip`**, or the identically named addon asset from a successful GitHub release. Do not upload GitHub's source ZIP or the outer Actions artifact ZIP.
-3. Select the matching **Forever 1.60.1** game version in the upload form. The addon declares `Interface: 16001`; it is not a Classic Era or Retail build. If Forever is unavailable in that form, ask CurseForge support about the project configuration instead of choosing an unrelated client version.
-4. Use the matching version's notes in [CHANGELOG.md](../CHANGELOG.md) as the Markdown changelog. Keep the status as awaiting approval until CurseForge accepts the file.
-
-The archive has one top-level `BagMarks/` folder, with `BagMarks.toc` directly inside it. This follows CurseForge's [WoW archive guidance](https://support.curseforge.com/support/solutions/articles/9000196615-known-issues) and [TOC naming requirements](https://support.curseforge.com/support/solutions/articles/9000209856).
+## What's in the ZIP
 
 ```text
 BagMarks/
   BagMarks.toc
   Bindings.xml
-  src/
-    core/
-    features/
-    ui/
+  src/core/       saved data, rules, events
+  src/features/   mail, selling, bank, protection
+  src/ui/         settings, bag integrations, menus
+  Media/
+  docs/
   README.md
   CHANGELOG.md
   LICENSE
-  Media/
-  docs/
 ```
 
-Keep shared inventory data and event handling in `src/core/`, mail, sales and protection in `src/features/`, and player-facing controls and bag integrations in `src/ui/`. When you add or move a runtime script, update its path in `BagMarks.toc`. The game, packager, API audit, and Lua tests all use that list. Blizzard loads `Bindings.xml` from the addon root.
+The game, the packager, the API audit and the tests all load scripts from the list in `BagMarks.toc`, so add any new script there. Blizzard loads `Bindings.xml` from the addon folder by itself.
 
-The ZIP includes the listed runtime files, artwork, license, and documentation. Each directory has an explicit ZIP record. Files use Deflate compression and standard permissions. The build verifies archive paths, required assets, checksums and source bytes before replacing the ZIP.
-
-## About the rejected archive
-
-The reported message was **“Failed to verify archive.”** The previous `dist/BagMarks-1.0.0.zip` passed local CRC checks and contained the correct `BagMarks/BagMarks.toc` path. Its packager omitted explicit directory records and the regular-file type bits in its ZIP metadata. The revised packager supplies both to avoid relying on archive readers inferring them.
-
-The rejection does not identify which check failed. These packaging changes address local compatibility concerns, but they do not prove why CurseForge rejected the previous file or guarantee approval. Local tests cannot reproduce CurseForge's private verifier or check the game-version tags selected in its upload form.
-
-If the corrected upload is rejected too, keep the existing project and request details from CurseForge support. Include the filename, project/file ID, exact rejection, and selected game version. Their [moderation policy](https://support.curseforge.com/support/solutions/articles/9000197279-moderation-policies) advises against deleting a rejected project or file and starting over.
-
-For future patch releases, increment the final version number. Update the README when usage or settings change. Packaging never changes the version automatically.
+The packager writes a record for each folder and standard file permissions, because CurseForge once rejected a ZIP without them. Builds are reproducible: the same commit gives the same ZIP.

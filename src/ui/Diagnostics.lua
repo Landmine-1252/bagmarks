@@ -89,6 +89,26 @@ local function otherAddOns()
     return "OtherAddOns (" .. #names .. "): " .. (#names > 0 and table.concat(names, ", ") or "none")
 end
 
+-- Whether Blizzard's merchant window and the Sell Marked Junk button are where
+-- the player can use them. Another addon can hide the window or move it off
+-- screen to show its own vendor window.
+local function merchantWindow()
+    local frame, button = MerchantFrame, A.Operations.sellButton
+    local visible = button and button:IsVisible() or false
+    local onScreen
+    if visible then
+        local x, y = button:GetCenter()
+        local scale = button:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        if x and y then
+            x, y = x * scale, y * scale
+            onScreen = x >= 0 and y >= 0 and x <= UIParent:GetWidth() and y <= UIParent:GetHeight()
+        end
+    end
+    return "MerchantWindow: shown=" .. value(frame and frame:IsShown() or false) .. ", tab=" .. value(frame and frame.selectedTab)
+        .. "; SellButton: visible=" .. value(visible) .. ", onScreen=" .. value(onScreen)
+        .. ", enabled=" .. value(button and button:IsEnabled() or false)
+end
+
 local function lastQueue()
     local last = A.Operations.lastResult
     if not last then return "none" end
@@ -136,6 +156,7 @@ function Diagnostics:Report(itemID)
             .. "; Bagnon: loaded=" .. value(Bagnon ~= nil) .. ", hooked=" .. value(A.Bagnon.hooked == true),
         "Contexts: merchant=" .. value(A.merchantOpen) .. ", mail=" .. value(A.mailOpen)
             .. ", trade=" .. value(A.tradeOpen) .. ", bank=" .. value(A.bankOpen) .. ", auction=" .. value(A.auctionOpen),
+        merchantWindow(),
         "LiveMailbox=" .. value(mailbox) .. "; riskyContext=" .. value(risk),
         "Targeting: active=" .. value(read(SpellIsTargeting)) .. ", item=" .. value(read(SpellCanTargetItem))
             .. ", itemID=" .. value(read(SpellCanTargetItemID)),

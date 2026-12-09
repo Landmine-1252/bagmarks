@@ -1,5 +1,11 @@
 # BagMarks Changelog
 
+## 1.8.1 - Merchant help and shorter docs
+
+- **BagMarks now tells you when another addon hides Blizzard's merchant window.** BagMarks sells only through that window, so your Junk stays in your bags. You'll see one chat message per session.
+- **`/bm debug`** shows whether Blizzard's merchant window and the **Sell Marked Junk** button are on screen.
+- **Shorter, plainer README and docs.** The README and the selling tooltips now say where **Sell Marked Junk** is, that Junk sells only after you confirm the list unless **Automatically sell marked junk** is on, and that sold items go to the merchant's **Buyback** tab.
+
 ## 1.8.0 - Marking clicks in Blizzard's bags
 
 - **Marking clicks now work in Blizzard's own bags.** Without a bag addon, your marking click (**Ctrl + Shift + Right Click** by default) and clicks in **Item Marking Mode** went to the bag slot instead of BagMarks, so no menu opened and no mark changed. The **Mark hovered item** key and Ellesmere's bags were not affected. The same change applies to Baganator and Bagnon.

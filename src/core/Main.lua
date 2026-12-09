@@ -182,7 +182,10 @@ function events.MERCHANT_SHOW()
     end
     A.Operations:CreateButtons()
     queueRefresh()
-    if opening then A.Operations:AutoSellJunk() end
+    if opening then
+        A.Operations:AutoSellJunk()
+        C_Timer.After(1, function() A.Operations:CheckMerchantWindow() end)
+    end
 end
 
 function events.MERCHANT_CLOSED()

@@ -278,4 +278,40 @@ return function(M, A, test, eq, mark)
         button:Fire("OnClick"); assert(A.UI.confirm:IsShown())
         A.UI.confirm.accept:Fire("OnClick"); M.tick(1); eq(#M.sold, 2)
     end)
+
+    local function notices()
+        local count = 0
+        for _, message in ipairs(M.messages) do
+            if message:find("hidden Blizzard's merchant window", 1, true) then count = count + 1 end
+        end
+        return count
+    end
+
+    test("a hidden merchant window explains once per session why Junk stays", function()
+        enable(); mark("Item-J", 0, 1, "junk")
+        MerchantFrame:Hide(); event("MERCHANT_SHOW"); M.tick(6)
+        eq(#M.sold, 0); eq(notices(), 1)
+        local report = A.Diagnostics:Report()
+        assert(report:find("MerchantWindow: shown=false, tab=1; SellButton: visible=false", 1, true), report)
+        event("MERCHANT_CLOSED"); event("MERCHANT_SHOW"); M.tick(6)
+        eq(#M.sold, 0); eq(notices(), 1)
+    end)
+
+    test("the merchant stays quiet with Blizzard's window or nothing to sell", function()
+        mark("Item-J", 0, 1, "junk")
+        openMerchant(); M.tick(2); eq(notices(), 0)
+        local report = A.Diagnostics:Report()
+        assert(report:find("MerchantWindow: shown=true, tab=1; SellButton: visible=true, onScreen=true, enabled=true", 1, true), report)
+        closeMerchant(); A.Store:Set(A.API:Read(0, 1), nil)
+        event("MERCHANT_SHOW"); M.tick(2); eq(notices(), 0)
+    end)
+
+    test("the report shows a sell button moved off screen with its window", function()
+        openMerchant()
+        local button = A.Operations.sellButton
+        button.GetCenter = function() return 100000, 100000 end
+        local report = A.Diagnostics:Report()
+        button.GetCenter = nil
+        assert(report:find("SellButton: visible=true, onScreen=false", 1, true), report)
+    end)
 end

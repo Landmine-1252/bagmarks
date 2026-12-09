@@ -1,28 +1,22 @@
 # BagMarks artwork
 
-The logo is an illustrated leather satchel. Its gold lock, red tab, and blue tab echo the Locked, Junk, and Mail marks. The compact silhouette and broad painted shapes are intended to stay recognizable on a minimap.
-
-Created with the built-in image generation tool using the imagegen skill. This is generated artwork in a hand-painted style, not a claim of a human-painted commission. No existing game artwork was supplied as a reference.
+The logo is a leather satchel with a gold lock and red and blue tabs, for the Locked, Junk and Mail marks. It was made with the built-in image generation tool, from the prompt below. No game artwork was used as a reference.
 
 ## Files
 
-- [BagMarks-source.png](BagMarks-source.png): the original 1254 x 1254 transparent PNG, preserved unchanged.
-- [BagMarks.png](../Media/BagMarks.png): a 256 x 256 transparent PNG for the README and addon listings.
-- [BagMarks.tga](../Media/BagMarks.tga): a 64 x 64 uncompressed, 32-bit TGA for WoW's minimap and AddOns entry.
+- [BagMarks-source.png](BagMarks-source.png): the original 1254 x 1254 transparent PNG.
+- [BagMarks.png](../Media/BagMarks.png): 256 x 256 PNG for the README and addon listings.
+- [BagMarks.tga](../Media/BagMarks.tga): 64 x 64 32-bit TGA for the minimap button and AddOns list.
 
-The original source and this production note stay in the repository. The installable addon includes both small exports. Its separate item-state pictograms still use the selected icon theme; the logo keeps its own colors.
-
-To reproduce only the size and format exports, install Pillow and run:
+The addon ships the two small files. To remake them from the source, install Pillow and run:
 
 ```sh
 python3 tools/export_logo.py
 ```
 
-Exports preserve transparency and do not alter the illustration. Small-size readability has been inspected outside the game; client rendering still needs the checks in [TESTING.md](../docs/TESTING.md).
-
 ## Generation prompt
 
-The final prompt used with the built-in tool is recorded verbatim below. The generator returned a 1254 x 1254 source despite the requested 1024 x 1024 canvas. The shipped TGA uses a supported power-of-two size.
+The generator returned 1254 x 1254 instead of the requested 1024 x 1024.
 
 ```text
 Use case: logo-brand

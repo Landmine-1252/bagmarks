@@ -119,7 +119,7 @@ function S:CreateGeneral(panel)
     hint:SetWidth(w - 34)
     UI.Button(automation, "View item rules", 120, w - 120, -30, function() self:OpenItemRoutes() end)
     local sell = self:Check(automation, "autoSellJunk", "Automatically sell marked junk", 0, -76, w)
-    UI.Tip(sell, "Automatically sell marked junk", "At your next merchant visit, sell eligible stacks marked Junk. Click Stop Selling to end a sale early.")
+    UI.Tip(sell, "Automatically sell marked junk", "Sell all eligible Junk whenever you open a merchant, without a list to confirm. Starts at your next visit. Click Stop Selling to stop a sale.")
     local deposit = self:Check(automation, "autoDepositBank", "Automatically deposit marked items in your bank", 0, -102, w)
     UI.Tip(deposit, "Automatically deposit marked items", "When you open your bank, move stacks marked Bank into your character bank. Their marks clear once they arrive.")
 end

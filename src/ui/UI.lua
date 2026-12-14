@@ -222,6 +222,13 @@ end
 
 -- One editor sets the mark for an item's new copies and where its Mail goes.
 local function itemRuleActions(root, item, grouped)
+    local suggestion = A.Suggestions:ForItem(item.itemID, item.link)
+    local saved = A.char.marks[item.guid]
+    if suggestion and not A.char.review[item.guid] and (not saved or saved.state == suggestion.state) then
+        local label = suggestion.to and ("Mail new copies to " .. A.MailRoutes:DisplayName(suggestion.to))
+            or "Mark new copies as Junk"
+        root:CreateButton(label .. "...", function() A.Settings:EditSuggestion(suggestion, item.link) end)
+    end
     root:CreateButton("Item rule...", function()
         if not A.IsEnabled() then return end
         -- Suggest the clicked stack's mark. A combined row has no single stack.
@@ -234,7 +241,9 @@ end
 local function setFromMenu(item, state)
     if not A.IsEnabled() or (state and not A.IsFeatureEnabled(state)) then return end
     local current = A.API:Find(item.guid, true, true, item)
-    if current and current.count == item.count and current.link == item.link then A.Store:Set(current, state)
+    local saved = A.char.marks[item.guid]
+    if current and current.itemID == item.itemID and current.count == item.count and current.link == item.link
+        and (saved and saved.state) == item.state and A.char.review[item.guid] == item.review then A.Store:Set(current, state)
     elseif current then A.Print("That stack changed. Reopen its menu to review it.")
     else A.Print("That item is no longer available. Open its menu again.") end
 end
@@ -249,10 +258,10 @@ local function changedChoices(root, item)
     end
     root:CreateTitle("Stack changed: another stack merged into it.")
     root:CreateButton("Keep " .. A.states[state] .. " mark", function() setFromMenu(item, state) end)
-    local changed = #A.Store:ChangedStacks()
-    if changed > 1 then
-        root:CreateButton("Keep marks on all " .. changed .. " changed stacks", function()
-            local kept = A.Store:KeepChanged()
+    local changed = A.Store:ChangedStacks()
+    if #changed > 1 then
+        root:CreateButton("Keep marks on all " .. #changed .. " changed stacks", function()
+            local kept = A.Store:KeepChanged(changed)
             if kept then A.Print("Kept the marks on " .. kept .. " changed stack(s).")
             else A.Print("You can keep changed marks after combat.") end
         end)
@@ -261,11 +270,12 @@ end
 
 function UI:ItemChoices(root, item)
     local guid = item.guid
-    if A.char.review[guid] then changedChoices(root, item) end
+    local row = A.Store:CaptureStack(item)
+    if row.review then changedChoices(root, row) end
 
     local function addChoice(label, state)
         local option = root:CreateRadio(label, function() return A.Store:Get(guid) == state end, function()
-            setFromMenu(item, state)
+            setFromMenu(row, state)
         end)
         if state then
             option:AddInitializer(function(button)

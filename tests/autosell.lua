@@ -193,10 +193,11 @@ return function(M, A, test, eq, mark)
         eq(#M.sold, 1); eq(M.sold[1], "Item-Bag"); eq(M.saleAttempts, 1)
     end)
 
-    for _, change in ipairs({ "count", "price" }) do
+    for _, change in ipairs({ "count", "price", "link" }) do
         test("automatic queue stops when a captured stack's " .. change .. " changes", function()
             enable(); local second = twoItems(); openMerchant(); M.tick(.2)
-            second[change] = change == "count" and 3 or 500
+            second[change] = change == "count" and 3 or change == "link" and "|Hitem:100:1|h[Variant]|h" or 500
+            M.info[second.link] = second
             M.tick(1); eq(#M.sold, 1); assert(M.bags[0][2]); eq(A.Operations.job, nil)
         end)
     end

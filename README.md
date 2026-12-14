@@ -23,6 +23,18 @@ A mark belongs to that one stack, not to every copy of the item.
 
 Turn marks on or off in **`/bm` → General**. A mark you turn off disappears from your bags, and its saved marks and rules come back when you turn it on again.
 
+## Stop marking the same items
+
+Sell the same item in two BagMarks batches or send it in two letters to the same recipient. BagMarks suggests a rule for that character. Only stacks you marked **Junk** or **Mail** yourself count. Several stacks in one batch or letter count once.
+
+1. Type **`/bm suggestions`** or open **Item rules → Suggestions**. You can also pick the suggestion in the next copy's mark menu.
+2. Check the item, mark and recipient, then click **Save rule**. The rule covers every variant with that item ID. You can choose whether to mark copies already in your bags.
+3. New copies get the mark automatically. Your usual selling settings still apply, and you still click **Send** for each letter.
+
+For example, if you twice type your tailor's name and use **Attach Marked Items** for linen with no recipient, the suggestion fills in that name. If your Cloth setting already routes linen to the tailor, the rule keeps following that setting.
+
+Changing the action or recipient starts the count over. Use **Dismiss suggestion** to start over for one item. Turn off **Suggest rules for repeat sales and mail** in **Item rules** to clear this character's history and stop collecting it. History covers up to 100 recent item IDs and stays out of backups.
+
 ## Sell junk
 
 At a merchant, click **Sell Marked Junk** below the merchant window. BagMarks lists up to 12 Junk stacks and their total value. Confirm to sell them. Click the button again for the next batch.
@@ -134,6 +146,7 @@ Extract the **BagMarks** folder from the release ZIP into the `Interface/AddOns`
 | --- | --- |
 | `/bm` | Open settings |
 | `/bm mode` | Turn marking mode on or off |
+| `/bm suggestions` | Review rules for items you often sell or mail |
 | `/bm theme` | Switch to the next icon theme |
 | `/bm minimap` | Show or hide the minimap button |
 | `/bm backup` | Open Backup |

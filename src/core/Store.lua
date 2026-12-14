@@ -15,10 +15,10 @@ local function recipientName(value)
     return value:gsub("[%c|]", ""):sub(1, 100):match("^%s*(.-)%s*$")
 end
 
--- Baselines are keyed by a resumed mark, "materials", or a rule key.
+-- Baselines are keyed by a resumed mark, all or one material, or a rule key.
 local function validBaseline(source)
     if source == "materials" or A.states[source] then return true end
-    return type(source) == "string" and (source:find("^[ac]:id:%d+$") or source:find("^[ac]:name:.")
+    return type(source) == "string" and (source:find("^material:%a+$") or source:find("^[ac]:id:%d+$") or source:find("^[ac]:name:.")
         or source:find("^[ac]:quality:%d%+?g?$") or A.Rules:Category(source:match("^[ac]:category:(%a+)$"))) ~= nil
 end
 
@@ -145,6 +145,8 @@ function Store:Initialize()
     local db = readAccount(account)
     local char = { schema = A.schema, recipient = recipientName(character.recipient), materialMarks = readMaterialMarks(character),
         professions = readProfessions(character), marks = {}, observed = {}, review = {}, ruleBaselines = {} }
+    char.suggestRules = character.suggestRules ~= false
+    char.suggestions = A.Suggestions:Read(char.suggestRules and character.suggestions)
     for source, bags in pairs(tableOrEmpty(character.ruleBaselines)) do
         if validBaseline(source) then
             if bags == true and not source:find(":", 1, true) then char.ruleBaselines[source] = true
@@ -159,7 +161,8 @@ function Store:Initialize()
     end
     for guid, record in pairs(tableOrEmpty(character.marks)) do
         if validGUID(guid) and type(record) == "table" and A.states[record.state] then
-            char.marks[guid] = { state = record.state, itemID = finite(record.itemID) and record.itemID or nil }
+            char.marks[guid] = { state = record.state, itemID = finite(record.itemID) and record.itemID or nil,
+                manual = record.manual == true or nil }
             if record.state == "locked" then self.lockedGUIDs[guid] = true end
         end
     end
@@ -338,8 +341,9 @@ function Store:BaselineRules(option)
             end
         end)
     end
-    if self:MarksMaterials() and (not option or option == "materials" or option == "mail") then
-        baselines.materials = true
+    if self:MarksMaterials() then
+        if not option or option == "materials" or option == "mail" then baselines.materials = true
+        elseif option:find("^material:") then baselines[option] = true end
     end
     if next(baselines) and A.IsEnabled() and A.InCombat() then
         -- Record readable stacks at opt-in. Later combat loot is a new
@@ -363,12 +367,9 @@ end
 -- Turn Mail marking on or off for new stacks of one material, such as cloth.
 function Store:SetMaterialMark(key, enabled)
     if A.readOnly or type(enabled) ~= "boolean" or not A.MailRoutes.labels[key] or self:MarksMaterial(key) == enabled then return end
-    local any = next(A.char.materialMarks) ~= nil
     A.char.materialMarks[key] = enabled or nil
-    -- Stacks already in the bags are not new.
-    if enabled then
-        if any then self:RefreshInventory() else self:BaselineRules("materials") end
-    end
+    -- Other materials can still have fresh loot awaiting a bag update.
+    if enabled then self:BaselineRules("material:" .. key) end
     A.Refresh()
 end
 
@@ -429,6 +430,7 @@ function Store:SetRuleMark(match, state, ruleScope)
     if state and not A.Rules:Table(ruleScope, true) then A.Print(loading); return false end
     if state then snapshotRule(self, key) else A.char.ruleBaselines[key] = nil end
     ruleFor(match, ruleScope, true).mark = state
+    if state and match.id then A.Suggestions:Dismiss(match.id) end
     dropEmptyRule(match, ruleScope)
     if A.Settings then A.Settings:RulesChanged() end
     return true
@@ -440,8 +442,10 @@ function Store:SetRuleEnabled(key, enabled)
     local rule = A.Rules:Get(key)
     if A.readOnly or not rule or (not rule.off) == enabled then return false end
     if enabled then
-        rule.off = nil
+        -- The snapshot reconciles pending loot. Keep the old priorities
+        -- in effect until those existing stacks have been observed.
         snapshotRule(self, key)
+        rule.off = nil
     else
         rule.off = true
         A.char.ruleBaselines[key] = nil
@@ -463,8 +467,9 @@ function Store:SetTypeRule(itemID, state)
     return self:SetRuleMark({ id = itemID }, state)
 end
 
-local function markStack(item, state)
-    A.char.marks[item.guid] = state and { state = state, itemID = item.itemID } or nil
+local function markStack(item, state, manual)
+    A.char.marks[item.guid] = state and { state = state, itemID = item.itemID,
+        manual = manual and (state == "junk" or state == "mail") or nil } or nil
     Store.lockedGUIDs[item.guid] = state == "locked" or nil
     A.char.review[item.guid] = nil
     A.char.observed[item.guid] = { itemID = item.itemID, count = item.count, bag = item.bag }
@@ -479,7 +484,7 @@ function Store:Set(item, state)
     if not A.IsEnabled() or not item or (state and not A.IsFeatureEnabled(state)) or not self:CanMark(item, state) then return false end
     -- Clearing an apparently unmarked copy must not erase a paused feature's saved mark.
     if not state and A.char.marks[item.guid] and not self:Get(item.guid) then return false end
-    markStack(item, state)
+    markStack(item, state, true)
     self:RefreshInventory()
     A.Refresh()
     return true
@@ -487,13 +492,22 @@ end
 
 local function bagOrder(a, b) return a.bag == b.bag and a.slot < b.slot or a.bag < b.bag end
 
+-- A stack can move while a menu or confirmation is open. Only accept the
+-- same contents, still in the same inventory (carried bags or bank tab).
+local function unchanged(row, item)
+    return item and row.guid == item.guid and row.itemID == item.itemID and row.link == item.link
+        and row.count == item.count and (row.bag == item.bag or (A.API:IsCarriedBag(row.bag) and A.API:IsCarriedBag(item.bag)))
+end
+
 -- Scanned stacks whose active mark dimmed after a merge, in bag order. state
 -- limits them to one mark, and carried to stacks in the bags.
 function Store:ChangedStacks(state, carried)
     local list = {}
     for guid, item in pairs(A.inventory or {}) do
         local mark = A.char.review[guid] and self:Get(guid)
-        if mark and (not state or mark == state) and (not carried or A.API:IsCarriedBag(item.bag)) then list[#list + 1] = item end
+        if mark and (not state or mark == state) and (not carried or A.API:IsCarriedBag(item.bag)) then
+            list[#list + 1] = self:CaptureStack(item)
+        end
     end
     table.sort(list, bagOrder)
     return list
@@ -501,16 +515,17 @@ end
 
 -- Accept the merged contents of changed stacks, as reapplying each mark
 -- would. Returns how many stacks were kept, or nil during combat.
-function Store:KeepChanged(state, carried)
+function Store:KeepChanged(preview)
     if not A.CanAct() then return end
-    self:RefreshInventory()
-    local list = self:ChangedStacks(state, carried)
-    for _, item in ipairs(list) do markStack(item, self:Get(item.guid)) end
-    if #list > 0 then
-        self:RefreshInventory()
-        A.Refresh()
+    local items, kept = self:RefreshInventory(), 0
+    for _, row in ipairs(preview) do
+        if A.char.review[row.guid] and self:Get(row.guid) == row.state and unchanged(row, items[row.guid]) then
+            A.char.review[row.guid] = nil
+            kept = kept + 1
+        end
     end
-    return #list
+    A.Refresh()
+    return kept
 end
 
 -- Unmarked carried stacks whose mark this rule decides, in bag order. A
@@ -521,7 +536,7 @@ function Store:RuleCandidates(key)
     if not rule or not rule.mark or not A.IsEnabled() or not A.db.rememberItemTypes
         or not A.IsFeatureEnabled(rule.mark) then return list end
     for guid, item in pairs((A.API:Scan(false, true))) do
-        if not A.char.marks[guid] then
+        if not A.char.marks[guid] and not A.char.review[guid] and not item.busy then
             local _, decided = A.Rules:Find(item.itemID, item.link, "mark")
             if decided == key and (rule.mark ~= "mail" or (A.MailRoutes:KeepsHere(item.itemID, item.link) == false
                 and not A.MailRoutes:LoopPath(item.itemID, item.link))) then
@@ -534,15 +549,23 @@ function Store:RuleCandidates(key)
 end
 
 -- Mark the stacks a rule matches right now, at the player's request.
-function Store:ApplyRule(key)
+function Store:ApplyRule(key, mark, preview)
     local rule = A.Rules:Get(key)
-    local stacks = self:RuleCandidates(key)
-    for _, item in ipairs(stacks) do markStack(item, rule.mark) end
-    if #stacks > 0 then
+    if not rule or rule.mark ~= mark then return 0 end
+    local selected, marked = {}, 0
+    for _, row in ipairs(preview) do selected[row.guid] = row end
+    for _, item in ipairs(self:RuleCandidates(key)) do
+        local row = selected[item.guid]
+        if row and unchanged(row, item) then
+            markStack(item, mark)
+            marked = marked + 1
+        end
+    end
+    if marked > 0 then
         self:RefreshInventory()
         A.Refresh()
     end
-    return #stacks
+    return marked
 end
 
 -- A stack BagMarks confirmed it sold or mailed has left this character.
@@ -551,6 +574,9 @@ end
 function Store:Forget(guid)
     local saved = guid and A.char.marks[guid]
     if A.readOnly or not saved or saved.state == "locked" then return end
+    -- A confirmed departure cannot have supplied units to another stack.
+    -- Keep the observation for deposits that are still in the bank.
+    if saved.state ~= "bank" then A.char.observed[guid] = nil end
     A.char.marks[guid], A.char.review[guid] = nil, nil
 end
 
@@ -567,7 +593,7 @@ function Store:CaptureStack(item)
     local saved = A.char.marks[item.guid]
     local state = saved and saved.state
     return { guid = item.guid, itemID = item.itemID, count = item.count, link = item.link,
-        bag = item.bag, slot = item.slot, state = state, blocked = selectionBlock(item, state) }
+        bag = item.bag, slot = item.slot, state = state, review = A.char.review[item.guid], blocked = selectionBlock(item, state) }
 end
 
 function Store:SetStacks(selected, state)
@@ -594,7 +620,7 @@ function Store:SetStacks(selected, state)
         end
     end
     for _, row in ipairs(selected) do
-        markStack(items[row.guid], state)
+        markStack(items[row.guid], state, true)
     end
     A.Refresh()
     return true
@@ -637,15 +663,17 @@ local function acquisitionRule(item, state, materialDecisions)
             end
             return rule.mark
         end
-    elseif A.Rules:IDMark(item.itemID) then
+    elseif A.Rules:IDMark(item.itemID) or A.Rules:IDMark(item.itemID, "character") then
         return -- A paused exact choice still outranks material marking.
     end
     if not materialDecisions or (state and state ~= "mail") then return end
-    local match = materialDecisions[item.itemID]
+    -- Name-based recipients can differ between variants of the same ID.
+    local variant = item.link or item.itemID
+    local match = materialDecisions[variant]
     if match == nil then
         match = A.MailRoutes:ShouldMarkMaterial(item.itemID, item.link)
         if match == nil then match = "pending" end
-        materialDecisions[item.itemID] = match
+        materialDecisions[variant] = match
     end
     if match == true and loops(item) then return end
     return match == true and "mail" or nil, match == "pending"
@@ -684,23 +712,35 @@ function Store:Reconcile(items, scope)
     if next(baselines) or self:HasAutomaticMarks() then
         for _, bag in ipairs(A.API:BagIDs(false)) do carried[bag] = true end
     end
+    local materialBags = {}
     for source, bags in pairs(baselines) do
         if bags == true then
             baselines[source] = baselineBags(scope, previous)
         end
-    end
-    -- A rule created or resumed while a bag was unreadable must not mark the
-    -- copies that bag already held once it loads.
-    local function waitsForBaseline(item)
-        if not next(baselines) then return false end
-        local rule, key = A.Rules:Find(item.itemID, item.link, "mark")
-        local resumed, created = baselines[rule and rule.mark or "materials"], key and baselines[key]
-        return (resumed and resumed[item.bag]) or (created and created[item.bag]) or false
+        if source:find("^material:") then
+            for bag in pairs(baselines[source]) do materialBags[bag] = true end
+        end
     end
     -- A bag waiting for any baseline may still hold copies that are not new.
     local function settled(bag)
         for _, bags in pairs(baselines) do if bags[bag] then return false end end
         return true
+    end
+    -- A rule created or resumed while a bag was unreadable must not mark the
+    -- copies that bag already held once it loads.
+    local function waitsForBaseline(item)
+        if not next(baselines) then return false end
+        local rule, key, pending = A.Rules:Find(item.itemID, item.link, "mark")
+        if pending then return not settled(item.bag) end
+        local resumed, created = baselines[rule and rule.mark or "materials"], key and baselines[key]
+        if (resumed and resumed[item.bag]) or (created and created[item.bag]) then return true end
+        if not rule and materialBags[item.bag] then
+            local material = A.MailRoutes:MaterialKey(item.itemID)
+            if material == nil then return true end
+            local bags = material and baselines["material:" .. material]
+            return bags and bags[item.bag]
+        end
+        return false
     end
     -- A new stack overflowed when every earlier carried stack of the item is
     -- full. Return the mark they all share, or nil when there is none, they
@@ -760,8 +800,10 @@ function Store:Reconcile(items, scope)
         local growing = old and item.count > old.count
         local canLearn = carried[item.bag] and not waitsForBaseline(item)
         local observed = { itemID = item.itemID, count = item.count, bag = item.bag }
-        nextObserved[guid] = observed
-        if not old or growing or (canLearn and (not carried[old.bag] or old.pendingRule)) then
+        -- A stale bag slot can still show an item the server just mailed.
+        local sent = A.Mail.sentGUIDs and A.Mail.sentGUIDs[guid]
+        nextObserved[guid] = not sent and observed or nil
+        if nextObserved[guid] and (not old or growing or (canLearn and (not carried[old.bag] or old.pendingRule))) then
             local saved = A.char.marks[guid]
             local state, source = saved and saved.state, diminished[item.itemID]
             -- A Bank stack that joined an unmarked stack in the bank has
@@ -771,20 +813,26 @@ function Store:Reconcile(items, scope)
             if canLearn and not A.char.review[guid] then
                 rule, pending = acquisitionRule(item, state, materialDecisions)
             end
-            if pending and not state and not source then
+            -- A rule cannot vouch for units that came from a different or
+            -- unmarked stack, including a split held across two scans. Mail
+            -- from the inbox can also have joined an outgoing stack.
+            local transfer = moved[item.itemID]
+            local intended = state or rule
+            local conflict = intended and ((transfer and transfer ~= intended)
+                or (growing and fromInbox and A.IsMailMark(intended)))
+            if pending and not state and not source and not transfer then
                 observed.pendingRule = true
                 pendingIDs[item.itemID] = true
             end
-            -- Units that came only from stacks with this mark keep it. Mail
-            -- taken from the inbox could have joined an outgoing stack too.
-            local sameMark = growing and state and moved[item.itemID] == state and not (fromInbox and A.IsMailMark(state))
-            if rule and (not state or state == rule) and (not source or source == rule) then
+            if conflict then
+                A.char.review[guid] = true
+            elseif rule and (not state or state == rule) and (not source or source == rule) then
                 if not state and not A.char.review[guid] then
                     A.char.marks[guid] = { state = rule, itemID = item.itemID }
                     -- Protection reads this index, so a rule's Locked mark guards at once.
                     if rule == "locked" then self.lockedGUIDs[guid] = true end
                 end
-            elseif not sameMark and (source or (growing and state and (moved[item.itemID] or (fromInbox and A.IsMailMark(state))))) then
+            elseif source and not (growing and state and transfer == state) then
                 A.char.review[guid] = true
             elseif not old and not state and not pending and not moved[item.itemID] and A.API:IsCarriedBag(item.bag)
                 and settled(item.bag) and not ruleDecides(item) then
@@ -843,6 +891,7 @@ function Store:ResetSettings()
         A.db.features[state] = true
     end
     A.char.recipient, A.char.materialMarks = "", {}
+    A.char.suggestRules, A.char.suggestions = true, {}
     A.db.mailRoutes = {}
     -- Rule recipients are cleared. Rule marks stay, paused with the rest.
     A.Rules:Each(function(_, rule, kind, value, scope)
@@ -920,7 +969,9 @@ function Store:Import(backup)
     if guid and character.guid == guid then
         A.char.recipient = recipientName(character.recipient)
         A.char.materialMarks = readMaterialMarks(character)
+        if type(character.suggestRules) == "boolean" then A.char.suggestRules = character.suggestRules end
     end
+    if not A.char.suggestRules then A.char.suggestions = {} end
     A.mode = false
     A.Operations:Cancel()
     A.Mail:Pause()

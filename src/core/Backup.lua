@@ -131,7 +131,7 @@ function Backup:Export()
     local data = { schema = A.schema, version = A.version, account = A.db }
     if guid then
         data.character = { guid = guid, recipient = A.char.recipient ~= "" and A.char.recipient or nil,
-            materialMarks = A.char.materialMarks }
+            materialMarks = A.char.materialMarks, suggestRules = A.char.suggestRules }
     end
     return self.prefix .. self.format .. ":" .. self.Encode(data)
 end

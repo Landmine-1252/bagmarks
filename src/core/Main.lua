@@ -67,6 +67,7 @@ function A.Slash(message)
     elseif command == "mode" then A.ToggleMode()
     elseif command == "minimap" then A.SetOption("minimap", not A.db.minimap)
     elseif command == "theme" then A.CycleTheme()
+    elseif command == "suggestions" then A.Settings:ShowSuggestions()
     elseif command == "backup" then
         A.Settings:SelectTab("Backup")
         A.Settings.frame:Show()
@@ -79,6 +80,7 @@ function A.Slash(message)
         A.Print("/bm opens settings. Use /bm mode to mark several items.")
         A.Print("/bm minimap toggles the minimap button. /bm theme changes your icons.")
         A.Print("/bm backup exports or imports your settings and item rules.")
+        A.Print("/bm suggestions shows rules for items you often sell or mail.")
         A.Print("/bm reset restores preferences. /bm debug or /bmcheck opens diagnostics.")
     end
 end

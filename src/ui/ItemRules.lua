@@ -249,6 +249,66 @@ function S:CreateRuleList(panel)
     self.ruleCount = UI.Label(panel, "", 136, -431, "GameFontHighlightSmall")
     self.prevRules = UI.Button(panel, "Previous", 80, w - 166, -424, function() self.rulePage = self.rulePage - 1; self:RefreshRules() end)
     self.nextRules = UI.Button(panel, "Next", 78, w - 78, -424, function() self.rulePage = self.rulePage + 1; self:RefreshRules() end)
+    local check = self:Check(panel, "suggestRules", "Suggest rules for repeat sales and mail on this character", 0, -460, w - 180,
+        function() return A.char.suggestRules end, function(_, enabled)
+            A.char.suggestRules = enabled
+            if not enabled then A.char.suggestions = {} end
+            self:RefreshRules()
+        end)
+    UI.Tip(check, "Rule suggestions", "After two sales or letters to the same recipient, review a suggested rule for items you marked by hand. Turning this off clears this character's history.")
+    self.suggestionButton = UI.MenuButton(panel, "Suggestions", 166, w - 166, -460, function() self:ShowSuggestions() end)
+end
+
+function S:ShowSuggestions()
+    if not A.AnyFeatureEnabled() or A.readOnly then return end
+    if self.ruleFrame and self.ruleFrame:IsVisible() then
+        A.Print("Finish editing the current rule first.")
+        return
+    end
+    self:OpenItemRoutes()
+    local list = A.Suggestions:List()
+    if #list == 0 or not MenuUtil or not MenuUtil.CreateContextMenu then
+        A.Print("No rule suggestions available. Check your settings in /bm > Item rules.")
+        return
+    end
+    self.ruleSearch:ClearFocus()
+    MenuUtil.CreateContextMenu(self.suggestionButton, function(_, root)
+        root:CreateTitle("Choose a rule to review")
+        if #list > 10 then root:SetScrollMode(320) end
+        for _, row in ipairs(list) do
+            local action = row.to and ("Mail to " .. A.MailRoutes:DisplayName(row.to)) or "Junk"
+            root:CreateButton(self:RuleName(row.itemID) .. "   " .. action, function() self:EditSuggestion(row) end)
+        end
+        local dismiss = root:CreateButton("Dismiss suggestion")
+        if #list > 10 then dismiss:SetScrollMode(320) end
+        for _, row in ipairs(list) do
+            dismiss:CreateButton(self:RuleName(row.itemID), function()
+                if A.Suggestions:ForItem(row.itemID) == row then A.Suggestions:Dismiss(row.itemID) end
+            end)
+        end
+    end)
+end
+
+function S:EditSuggestion(row, link)
+    if A.Suggestions:ForItem(row.itemID, link) ~= row then
+        A.Print("That suggestion has changed. Check /bm suggestions again.")
+        return
+    end
+    self:OpenItemRoutes()
+    self:EditRule("c:id:" .. row.itemID, row.state)
+    -- Only a one-time letter needs a new recipient. Existing mail routes
+    -- should keep following the player's settings, including the guild bank.
+    if row.oneOff then
+        self.pickedRuleAddress = row.to
+        self.ruleRecipient:SetText(A.MailRoutes:DisplayName(row.to))
+        self.ruleStatus:SetText("You sent this item here twice. Save to use this recipient again.")
+    elseif row.to then
+        self.ruleStatus:SetText("Your current Mail settings send this item to " .. A.MailRoutes:DisplayName(row.to) .. ".")
+    elseif A.db.autoSellJunk then
+        self.ruleStatus:SetText("Automatic selling is on. Eligible Junk sells at your next merchant.")
+    else
+        self.ruleStatus:SetText("You sold this item twice. Save to mark new copies as Junk.")
+    end
 end
 
 -- Where a rule's marked Mail goes. An item rule resolves fully; name,
@@ -379,6 +439,14 @@ function S:RefreshRules(revealKey)
     self.prevRules:SetEnabled(self.rulePage > 1)
     self.nextRules:SetEnabled(self.rulePage < pages)
     self.addRule:SetEnabled(not A.readOnly and A.AnyFeatureEnabled() and true or false)
+    -- A suggestion may be waiting on a name or quality rule after login.
+    -- Request those items only when the list is opened.
+    for _, row in ipairs(A.char.suggestions) do
+        if row.repeated and A.IsFeatureEnabled(row.state) then self:RuleName(row.itemID) end
+    end
+    local count = #A.Suggestions:List()
+    self.suggestionButton:SetText("Suggestions (" .. count .. ")")
+    self.suggestionButton:SetEnabled(count > 0 and MenuUtil and type(MenuUtil.CreateContextMenu) == "function" or false)
 end
 
 -- The rule key the editor's match fields describe, if they are valid.
@@ -689,7 +757,7 @@ function S:OfferRuleApply(key)
     if not rule or not rule.mark then return end
     local stacks = A.Store:RuleCandidates(key)
     if #stacks == 0 then return end
-    local state = A.states[rule.mark]
+    local mark, state = rule.mark, A.states[rule.mark]
     local lines = { A.Rules:Describe(key) .. " matches " .. #stacks .. " unmarked stack(s) in your bags.", "" }
     for i = 1, math.min(#stacks, 8) do
         local stack = stacks[i]
@@ -699,7 +767,7 @@ function S:OfferRuleApply(key)
     lines[#lines + 1] = ""
     lines[#lines + 1] = "Mark them " .. state .. " now? Stacks you already marked keep their marks."
     A.UI:Confirm("BagMarks: Apply rule", table.concat(lines, "\n"), "Mark " .. #stacks .. " now", function()
-        local marked = A.Store:ApplyRule(key)
+        local marked = A.Store:ApplyRule(key, mark, stacks)
         A.Print("Marked " .. marked .. " stack(s) " .. state .. ".")
     end, "New items only")
 end

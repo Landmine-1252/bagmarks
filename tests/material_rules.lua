@@ -48,6 +48,10 @@ return function(M, A, test, eq)
         eq(category(2, 7), false)
         M.info[900].missingClass = true
         eq(A.Rules:ItemCategory(900), nil)
+        local instant = C_Item.GetItemInfoInstant
+        C_Item.GetItemInfoInstant = function(id) return id, "Type", nil, "", 1, 7, nil end
+        eq(A.Rules:ItemCategory(900), nil, "a missing subclass is still loading")
+        C_Item.GetItemInfoInstant = instant
         eq(A.Rules:ItemCategory(nil), nil)
     end)
 

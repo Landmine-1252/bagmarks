@@ -57,7 +57,7 @@ function Rules:ItemCategory(itemID)
     if not ok or not A.Safe(class) or type(class) ~= "number" then return end
     local classes = Enum and Enum.ItemClass or {}
     if class ~= (classes.Tradegoods or 7) then return false end
-    if not A.Safe(subclass) then return end
+    if not A.Safe(subclass) or type(subclass) ~= "number" then return end
     return categoryOfSubclass[subclass] or "other"
 end
 
@@ -209,16 +209,28 @@ end
 local function compile(key)
     local pattern = patterns[key]
     if not pattern then
-        -- Players type plain text. Only * has a meaning: any run of characters.
-        pattern = key:gsub("[%^%$%(%)%%%.%[%]%+%-%?]", "%%%0"):gsub("%*+", ".-")
+        -- Match literal pieces in order. A Lua pattern with many wildcards
+        -- can spend a long time backtracking on a name that doesn't match.
+        pattern = {}
+        for part in key:gmatch("[^*]+") do pattern[#pattern + 1] = part end
         patterns[key] = pattern
         weights[key] = #(key:gsub("%*", ""))
     end
     return pattern, weights[key]
 end
 
+local function matchesName(key, lower)
+    local start = 1
+    for _, part in ipairs(compile(key)) do
+        local _, last = lower:find(part, start, true)
+        if not last then return false end
+        start = last + 1
+    end
+    return true
+end
+
 function Rules:TextMatches(key, name)
-    return type(name) == "string" and name:lower():find((compile(key))) ~= nil
+    return type(name) == "string" and matchesName(key, name:lower())
 end
 
 -- A bag link carries the full display name, including random-suffix variants
@@ -477,7 +489,7 @@ function Rules:Find(itemID, link, field, guid)
             elseif kind == "name" then
                 local text = nameOf()
                 if not text then return nil, nil, true end
-                matches = text:find((compile(value))) ~= nil
+                matches = matchesName(value, text)
             elseif kind == "category" then matches = categoryMatches(value, category())
             else matches = qualityMatches(value, quality, gear) end
             if matches == nil then return nil, nil, true end

@@ -40,6 +40,17 @@ return function(M, A, test, eq, mark)
         eq(hasButton(menu, "Keep Locked mark"), false, "an unchanged stack has no Keep entry")
     end)
 
+    test("a stale Keep mark or marking menu cannot override a new lock", function()
+        mark("Item-Keep", 0, 1, "junk")
+        A.char.review["Item-Keep"] = true
+        local menu = menuFor(0, 1)
+        A.Store:Set(A.API:Read(0, 1), "locked")
+        M.menuButton(menu, "Keep Junk mark").callback()
+        eq(A.Store:Get("Item-Keep"), "locked")
+        menu.choices[3].callback()
+        eq(A.Store:Get("Item-Keep"), "locked")
+    end)
+
     test("a changed stack whose mark is paused asks for a mark instead", function()
         mark("Item-A", 0, 1, "junk", { itemID = 300 }); A.char.review["Item-A"] = true
         A.SetFeatureEnabled("junk", false)

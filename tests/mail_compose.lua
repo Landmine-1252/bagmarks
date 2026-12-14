@@ -161,6 +161,7 @@ return function(M, A, test, eq, mark)
 
     test("a delivered Scroll of Intellect cannot be sent again from a stuck attachment or stale bag slot", function()
         local scroll = stack(1, { itemID = 955, name = "Scroll of Intellect" })
+        A.Store:SetTypeRule(955, "mail")
         openSend(); M.tick(1); SendMailFrame_Update()
         local submissions = 0
         local function pressSend()
@@ -180,6 +181,7 @@ return function(M, A, test, eq, mark)
         eq(M.mailIcons[1], nil); eq(SendMailSubjectEditBox:GetText(), ""); eq(A.Mail:SendPending() or false, false)
         eq(SendMailMailButton:IsEnabled(), false)
         A.Operations:AttachMail(); M.tick(1); eq(next(M.attachments), nil)
+        eq(A.Store:Get(scroll.guid), nil, "a stale bag slot cannot relearn the outgoing mark")
         M.bags[0][1] = nil
         local fresh = stack(2, { itemID = 955, name = "Scroll of Intellect" })
         A.Operations:AttachMail(); M.tick(1); eq(M.attachments[1], fresh)

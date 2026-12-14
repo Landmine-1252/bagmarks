@@ -64,6 +64,12 @@ local function captureSubmission()
             if job and job.kind == "mail" and job.attachment == slot then marked = job.pending or marked end
             local bagGUID = marked and marked.itemID == id and marked.count == count and marked.guid
             local item = { id = id, count = count, name = name, guid = guid or bagGUID }
+            -- Only learn from our own attachments. Preserve a qualified
+            -- destination when the draft displays its shortened name.
+            if bagGUID and bagGUID == item.guid and marked.state == "mail" then
+                item.entry = marked
+                item.recipient = A.MailRoutes:MatchesToField(sent.to, Mail.batchRecipient) and Mail.batchRecipient or sent.to
+            end
             sent.slots[slot] = item
             if item.guid then sent.byGUID[item.guid] = item end
         end
@@ -375,10 +381,12 @@ function Mail:Sent()
         for _, item in pairs(sent.slots) do
             if item.guid then
                 self.sentGUIDs[item.guid] = true
+                if item.entry then A.Suggestions:Record(sent, item.entry, item.recipient) end
                 -- The server accepted the letter, so this stack has left for good.
                 A.Store:Forget(item.guid)
             end
         end
+        A.Suggestions:Notify(sent)
         sent.successTime = GetTime()
         self.settling = sent
         if SendMailMailButton then SendMailMailButton:SetEnabled(false) end

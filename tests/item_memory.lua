@@ -178,6 +178,51 @@ return function(M, A, test, eq, mark)
         eq(A.db.rememberItemTypes, false); eq(A.Store:Get("Item-Reset"), nil); eq(A.Rules:IDMark(feather), "mail")
     end)
 
+    test("resuming a rule cannot mark loot still waiting for a bag update", function()
+        M.bags[0] = {}
+        A.Store:SetTypeRule(feather, "junk")
+        A.Store:SetRuleEnabled("a:id:" .. feather, false)
+        item("Item-Paused", 1)
+        A.Store:SetRuleEnabled("a:id:" .. feather, true)
+        item("Item-Future", 2); bagsChanged()
+        eq(A.Store:Get("Item-Paused"), nil)
+        eq(A.Store:Get("Item-Future"), "junk")
+    end)
+
+    test("a matching Junk rule cannot accept a merge from an unmarked stack", function()
+        local source = item("Item-Plain", 1, 4)
+        A.Store:SetTypeRule(feather, "junk")
+        local target = item("Item-Target", 2, 5); bagsChanged()
+        source.count, target.count = 1, 8
+        bagsChanged()
+        eq(A.char.review[target.guid], true)
+        eq(#A.Operations:CollectJunk(), 0)
+    end)
+
+    test("a cursor split from a Locked stack cannot pick up a Junk rule on drop", function()
+        local source = item("Item-Keep", 1, 4)
+        choose(1, "Lock Item")
+        A.Store:SetTypeRule(feather, "junk")
+        source.count = 2
+        M.cursor = { item = { guid = "Item-Split", itemID = feather, count = 2 }, bag = 0, slot = 1 }
+        bagsChanged()
+        M.cursor = nil
+        local split = item("Item-Split", 2, 2); bagsChanged()
+        eq(A.Store:Get(split.guid), nil)
+        eq(A.char.review[split.guid], true)
+    end)
+
+    test("inbox items joining outgoing Mail need review even with an explicit recipient", function()
+        M.bags[0] = {}
+        A.Store:SetMailRoute(feather, "Tailor")
+        A.Store:SetTypeRule(feather, "mail")
+        local stack = item("Item-Out", 1, 3); bagsChanged()
+        event("MAIL_SHOW"); TakeInboxItem(1, 1)
+        stack.count = 5; bagsChanged()
+        eq(A.char.review[stack.guid], true)
+        eq(#A.Operations:CollectMail(), 0)
+    end)
+
     test("only carried copies acquire a rule and bank withdrawals are acquisitions", function()
         remember(true); item("Item-First", 1); markAndRemember(1, "Mark for Mail", "mail")
         local bank = M.item("Item-Bank", 6, 1, { itemID = feather })

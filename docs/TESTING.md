@@ -94,9 +94,17 @@ Everything below is still to check.
 - [ ] Items in the bank don't offer **Mark for Bank**.
 - [ ] Every theme shows the Bank and Auction House icons.
 
+## Rule suggestions
+
+- [ ] Mark multiple identical stacks Junk and sell them together. After a reload, sell another marked copy. Check for one suggestion in chat, **`/bm suggestions`**, **Item rules** and the next copy's menu. Cancelling leaves the copy alone. Saving defaults to this character and offers to mark existing unmarked copies.
+- [ ] Repeat with Mail. Fail or cancel a send, remove an attachment, then send two letters to the same character. Only successful letters count. Try two characters with the same first name and different surnames. Changing the recipient starts the count over.
+- [ ] A one-time recipient fills the suggested rule's recipient field. A configured Cloth route keeps working if you change the tailor later. A saved Mail rule prepares a draft and waits for Send.
+- [ ] Verify **Dismiss suggestion**, turning suggestions off, logging in on another character, pausing rules and exporting a backup. Check that no history appears in the export. Check the footer controls and a long Suggestions menu at small UI scales.
+
 ## Rules
 
 - [ ] Save an item rule from an item's menu: it appears once, with the item filled in. New copies get the mark. **Mark now** marks existing copies, **New items only** leaves them, and hand-made marks stay either way.
+- [ ] With **Mark now** or **Keep changed** open, move one stack, lock another and replace a third with an identical copy. Only the unchanged stack that moved should be accepted. An old item menu cannot override a new lock.
 - [ ] Name contains `Scroll:` → Mail to an alt. Loot a scroll on another character: it's marked and attaches. On the alt, scrolls stay unmarked.
 - [ ] An item rule and a material rule for the same item: the higher one in the list decides. Move it with the arrows. An unchecked rule stays dimmed in place and doesn't apply.
 - [ ] Quality Epic or better + Gear only → Locked, and Poor → Junk: an epic weapon locks, an epic non-gear item doesn't, a grey item is Junk. A rule started from a rare armor piece suggests Rare and Gear only.

@@ -87,6 +87,11 @@ return function(M, A, test, eq)
         eq(A.char.professions[leatherworking], true)
         A.Store:Initialize()
         eq(A.char.professions[leatherworking], true)
+        local getProfessions = GetProfessions
+        GetProfessions = function() return M.secret end
+        event("SKILL_LINES_CHANGED")
+        GetProfessions = getProfessions
+        eq(A.char.professions[leatherworking], true)
         BagMarksCharDB.professions = { [leatherworking] = true, [firstAid] = true, [999] = true, bad = "yes" }
         A.Store:Initialize()
         eq(A.char.professions[leatherworking], true); eq(A.char.professions[firstAid], nil)

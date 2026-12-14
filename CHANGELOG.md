@@ -1,5 +1,15 @@
 # BagMarks Changelog
 
+## 1.9.0 - Rule suggestions for repeat sales and mail
+
+- **`/bm suggestions`** shows items you marked by hand and sold in two batches or mailed twice to the same recipient. Pick a suggestion to review a rule for this character, then click **Save rule**. You can also reach suggestions from **Item rules** or the item's mark menu.
+- Suggested Mail rules keep following your existing recipients. For repeated one-time letters, the editor fills in the recipient you used. Your selling settings stay the same and each letter still needs your click on **Send**.
+- Turn off suggestions under **Item rules** to clear this character's history. History holds up to 100 recent item IDs and is excluded from backups.
+- A matching rule can no longer skip review when a stack absorbs items with a different mark or no mark, or when incoming mail joins an outgoing stack. Splitting a Locked stack onto the cursor no longer lets a Junk rule claim the split on drop.
+- **Mark now** and **Keep changed** check the stacks you reviewed. An old menu can't undo a new lock. Sale, mail and bank queues also check for changed item links.
+- Resuming a rule, enabling **Mark new** for a second material and first login now leave existing items alone while bags and item data load.
+- Mail marking waits for missing recipient data, distinguishes name variants and ignores stale bag slots after a successful send. Name rules with many wildcards also match faster.
+
 ## 1.8.1 - Merchant help and shorter docs
 
 - **BagMarks now tells you when another addon hides Blizzard's merchant window.** BagMarks sells only through that window, so your Junk stays in your bags. You'll see one chat message per session.

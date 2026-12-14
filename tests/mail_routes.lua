@@ -174,6 +174,45 @@ return function(M, A, test, eq, mark)
         eq(A.MailRoutes:Tooltip(linen.itemID), "Mail to Bank (Item rule)")
     end)
 
+    test("material marking respects name recipients for each variant and paused character marks", function()
+        M.playerGUID = "Player-1-Main"
+        M.bags[0] = {}
+        A.Store:SetMailRoute("cloth", "Tailor")
+        A.Store:SetMaterialMark("cloth", true)
+        A.Store:SetRuleRecipient({ text = "Fine" }, "Sender")
+        A.Store:SetRuleMark({ id = 4306 }, "locked", "character")
+        A.SetOption("rememberItemTypes", false)
+        M.item("Item-A", 0, 1, { itemID = 2589, class = 7, subclass = 5, name = "Fine Linen" })
+        M.item("Item-B", 0, 2, { itemID = 2589, class = 7, subclass = 5, name = "Linen" })
+        M.item("Item-C", 0, 3, { itemID = 4306, class = 7, subclass = 5, name = "Silk" })
+        event("BAG_UPDATE_DELAYED"); M.tick(0)
+        eq(A.Store:Get("Item-A"), nil)
+        eq(A.Store:Get("Item-B"), "mail")
+        eq(A.Store:Get("Item-C"), nil)
+    end)
+
+    test("enabling a second material baselines just that kind, including a loading bag", function()
+        M.bags[0] = {}
+        A.Store:SetMailRoute("cloth", "Tailor"); A.Store:SetMailRoute("metal", "Smith")
+        A.Store:SetMaterialMark("cloth", true)
+        M.item("Item-FreshCloth", 0, 1, { itemID = 2589, class = 7, subclass = 5 })
+        M.item("Item-OldOre", 0, 2, { itemID = 2770, class = 7, subclass = 7 })
+        M.item("Item-LoadingOre", 1, 1, { itemID = 2770, class = 7, subclass = 7 })
+        M.loadingBags[1] = true
+        A.Store:SetMaterialMark("metal", true)
+        eq(A.Store:Get("Item-FreshCloth"), "mail")
+        eq(A.Store:Get("Item-OldOre"), nil)
+        A.Store:Initialize()
+        M.loadingBags[1] = nil
+        M.item("Item-NewCloth", 1, 2, { itemID = 2589, class = 7, subclass = 5 })
+        A.Store:RefreshInventory()
+        eq(A.Store:Get("Item-LoadingOre"), nil)
+        eq(A.Store:Get("Item-NewCloth"), "mail")
+        M.item("Item-NewOre", 1, 3, { itemID = 2770, class = 7, subclass = 7 })
+        A.Store:RefreshInventory()
+        eq(A.Store:Get("Item-NewOre"), "mail")
+    end)
+
     test("material marking waits for classification and never invents a category from an item name", function()
         M.bags[0] = {}
         A.Store:SetMailRoute("metal", "Smith")

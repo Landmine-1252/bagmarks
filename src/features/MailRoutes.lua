@@ -276,6 +276,13 @@ local function materialRoute(itemID, class, subclass, routes)
     if routes.cooking and otherCookingReagents[itemID] then return "cooking" end
 end
 
+-- The configured material route, false for none, nil while still loading.
+function Routes:MaterialKey(itemID)
+    local class, subclass = itemCategory(itemID)
+    if not class then return nil end
+    return materialRoute(itemID, class, subclass, A.db.mailRoutes) or false
+end
+
 -- This character's crafting professions, from the Professions book. A nil
 -- index or skill line means the client hasn't loaded them yet, so the saved
 -- list stays.
@@ -284,7 +291,8 @@ local function readProfessions(ok, ...)
     local known = {}
     for i = 1, select("#", ...) do
         local index = select(i, ...)
-        if A.Safe(index) and type(index) == "number" then
+        if not A.Safe(index) then return end
+        if type(index) == "number" then
             local read, _, _, _, _, _, _, skill = pcall(GetProfessionInfo, index)
             if not read or not A.Safe(skill) or type(skill) ~= "number" then return end
             if Routes.crafts[skill] then known[skill] = true end
@@ -325,9 +333,8 @@ function Routes:ShouldMarkMaterial(itemID, link)
         if routes[material.key] and A.Store:MarksMaterial(material.key) then configured = true; break end
     end
     if not configured then return false end
-    local class, subclass = itemCategory(itemID)
-    if not class then return nil end
-    local key = materialRoute(itemID, class, subclass, routes)
+    local key = self:MaterialKey(itemID)
+    if key == nil then return nil end
     if not key or not A.Store:MarksMaterial(key) then return false end
     local ruleTo, _, pending = A.Rules:RecipientFor(itemID, link)
     if pending then return nil end
@@ -341,15 +348,17 @@ function Routes:ShouldMarkMaterial(itemID, link)
 end
 
 -- Whether Mail for this item stays with the current character: true, false,
--- or nil while the player's name is unavailable. Shared rules use this so a
+-- or nil while the item or player's name is unavailable. Shared rules use this so a
 -- "Mail to Mage" rule leaves the Mage's own copies unmarked.
 function Routes:KeepsHere(itemID, link)
-    local to, _, configured = self:Resolve(itemID, "mail", link)
+    local to, _, configured, _, pending = self:Resolve(itemID, "mail", link)
+    if pending then return nil end
     if to or not configured then return false end
     return isPlayer(configured)
 end
 
--- link adds the item's full display name for name rules.
+-- link adds the item's full display name for name rules. The fifth result
+-- distinguishes a pending lookup from an intentionally unassigned item.
 function Routes:Resolve(itemID, state, link)
     local routes = A.db.mailRoutes
     local specialist = self.specialists[state]
@@ -360,7 +369,7 @@ function Routes:Resolve(itemID, state, link)
     local ruleTo, ruleKey, pending, guild = A.Rules:RecipientFor(itemID, link)
     if ruleTo then return deliverable(ruleTo, A.Rules:Label(ruleKey) .. (guild and ", guild bank" or "")) end
     if ruleTo == false then return nil, "No guild bank set" end
-    if pending then return nil, "Item name loading" end
+    if pending then return nil, "Item name loading", nil, nil, true end
     if mageScrolls[itemID] then
         if routes.mageScrolls then return deliverable(routes.mageScrolls, self.labels.mageScrolls) end
         return self:Fallback()
@@ -370,7 +379,7 @@ function Routes:Resolve(itemID, state, link)
     if not hasClassRoutes(routes) then return self:Fallback() end
 
     local class, subclass = itemCategory(itemID)
-    if not class then return nil, "Item category unknown" end
+    if not class then return nil, "Item category unknown", nil, nil, true end
     if class == Enum.ItemClass.Recipe and recipesBySubclass[subclass] then
         return recipeDestination(recipesBySubclass[subclass])
     end

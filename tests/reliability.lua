@@ -149,6 +149,18 @@ return function(M, A, test, eq, mark)
         eq(#M.sold, 1)
     end)
 
+    test("keeping changed Junk leaves later merges under review", function()
+        junk(3)
+        A.char.review["Item-J1"], A.char.review["Item-J2"] = true, true
+        openMerchant(); A.Operations:PreviewJunk()
+        M.bags[0][1].count = 2
+        A.char.review["Item-J3"] = true
+        A.UI.confirm.extra:Fire("OnClick")
+        eq(A.char.review["Item-J1"], true)
+        eq(A.char.review["Item-J2"], nil)
+        eq(A.char.review["Item-J3"], true)
+    end)
+
     test("Keep changed in a sale preview adds the changed stacks to the batch", function()
         mark("Item-Plain", 0, 1, "junk", { itemID = 300 })
         mark("Item-Changed", 0, 2, "junk", { itemID = 301 }); A.char.review["Item-Changed"] = true

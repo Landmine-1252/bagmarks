@@ -65,6 +65,12 @@ return function(M, A, test, eq, mark)
         eq(A.Store:Get(wild.guid), "disenchant"); eq(A.Store:Get(literal.guid), "junk"); eq(A.Store:Get(near.guid), nil)
     end)
 
+    test("wildcards match literal pieces in order without reusing characters", function()
+        eq(A.Rules:TextMatches("*a.**%*b*", "A.%B"), true)
+        eq(A.Rules:TextMatches("ab*bc", "abc"), false)
+        eq(A.Rules:TextMatches(("a*"):rep(20) .. "b", ("a"):rep(48)), false)
+    end)
+
     test("the most specific rule decides the mark and the recipient separately", function()
         M.bags[0] = {}; bagsChanged()
         nameRule("Scroll", "junk", "Mage")
@@ -106,6 +112,20 @@ return function(M, A, test, eq, mark)
         eq(A.Store:Get(fresh.guid), "mail"); eq(#M.messages, 0, "a shared recipient is no loop")
         event("MAIL_SHOW"); SendMailFrame:Show(); M.tick(1)
         eq(M.attachments[1], fresh); eq(SendMailNameEditBox:GetText(), "Mage")
+    end)
+
+    test("a Mail rule waits for a material destination that could be this character", function()
+        M.bags[0] = {}
+        A.Store:SetMailRoute("cloth", "Sender")
+        A.Store:SetTypeRule(2589, "mail")
+        local item = M.item("Item-LateCloth", 0, 1, { itemID = 2589, class = 7, subclass = 5, missingClass = true })
+        bagsChanged()
+        eq(A.Store:Get(item.guid), nil)
+        eq(A.Store:NeedsItemData(2589), true)
+        item.missingClass = nil
+        event("ITEM_DATA_LOAD_RESULT", 2589, true); M.tick(0)
+        eq(A.Store:Get(item.guid), nil)
+        eq(A.Store:NeedsItemData(2589), false)
     end)
 
     test("a Mail rule without a recipient leaves received mail alone", function()
@@ -158,6 +178,36 @@ return function(M, A, test, eq, mark)
         row:Fire("OnClick"); s.ruleSave:Fire("OnClick"); eq(A.UI.confirm:IsShown(), false)
     end)
 
+    test("Mark now never approves a changed, busy or replacement stack", function()
+        local first = linen("Item-First", 1)
+        local changed = linen("Item-Changed", 2)
+        local busy = linen("Item-Busy", 3)
+        local original = linen("Item-Original", 4)
+        busy.busy = true
+        A.Store:SetTypeRule(2589, "junk")
+        A.char.review[changed.guid] = true
+        A.Settings:OfferRuleApply("a:id:2589")
+        eq(A.UI.confirm.accept:GetText(), "Mark 2 now")
+        M.bags[0][1], M.bags[0][5] = nil, first
+        local replacement = linen("Item-Replacement", 4)
+        -- A manually cleared stack is an existing copy, outside the offer.
+        A.Store:Set(A.API:Read(0, 4), nil)
+        busy.busy = nil
+        A.UI.confirm.accept:Fire("OnClick")
+        eq(A.Store:Get(first.guid), "junk")
+        for _, stack in ipairs({ changed, busy, original, replacement }) do eq(A.Store:Get(stack.guid), nil) end
+        eq(A.char.review[changed.guid], true)
+    end)
+
+    test("Mark now cannot apply a different mark from a later edit", function()
+        local stack = linen("Item-Old", 1)
+        A.Store:SetTypeRule(2589, "mail")
+        A.Settings:OfferRuleApply("a:id:2589")
+        A.Store:SetTypeRule(2589, "junk")
+        A.UI.confirm.accept:Fire("OnClick")
+        eq(A.Store:Get(stack.guid), nil)
+    end)
+
     test("a rule started from an item can match the item's name instead", function()
         local item = scroll("Item-Menu", 1, "Scroll: Frost", 4321)
         bagsChanged()
@@ -170,6 +220,18 @@ return function(M, A, test, eq, mark)
         s.ruleItem:SetText("Scroll:"); choose(s.ruleMark, "Locked"); s.ruleSave:Fire("OnClick")
         eq(A.db.rules.names["scroll:"].mark, "locked"); eq(A.Rules:IDMark(item.itemID), nil)
         A.UI.confirm.accept:Fire("OnClick"); eq(A.Store:Get(item.guid), "locked")
+    end)
+
+    test("a first login cannot mark existing stacks when a name finishes loading", function()
+        nameRule("Linen", "junk")
+        BagMarksCharDB = nil; A.Store:Initialize()
+        local item = linen("Item-Existing", 1)
+        item.link, item.uncached = nil, true
+        bagsChanged()
+        item.uncached = false
+        linen("Item-New", 2); bagsChanged()
+        eq(A.Store:Get(item.guid), nil)
+        eq(A.Store:Get("Item-New"), "junk")
     end)
 
     test("a name rule waits for an item's name before deciding", function()

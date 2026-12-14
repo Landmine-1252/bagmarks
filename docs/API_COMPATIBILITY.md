@@ -15,9 +15,10 @@ BagMarks never calls `SendMail`, `AcceptTrade`, `DeleteCursorItem`, `RunMacroTex
 ## Item identity
 
 - A mark belongs to one stack, keyed by `C_Item.GetItemGUID`. It follows that GUID through sorting, banking and mail. An item ID, name or link never stands in for a GUID.
-- Before every sale, attachment and deposit, BagMarks rereads the stack and checks its GUID, mark, count and eligibility.
+- Before every sale, attachment and deposit, BagMarks rereads the stack and checks its GUID, item link, mark, count and eligibility.
 - A sale, a deposit or a sent letter clears the stack's mark. A refused action keeps it.
 - Account data is in `BagMarksDB`: settings, rules and recipients. Character data is in `BagMarksCharDB`: marks, review flags, inventory observations and character settings. The save format is schema 11, unchanged since 1.6.0. An older save is discarded with one chat notice. A newer save is left alone and BagMarks stays inactive.
+- Rule suggestions use optional fields in `BagMarksCharDB`. Only a confirmed BagMarks sale or a successfully sent BagMarks attachment with a manual Junk or Mail mark contributes. History keeps the last action, Mail destination and repeat flag for up to 100 item IDs. The character's preference is backed up. History stays local.
 
 ### Stack changes
 

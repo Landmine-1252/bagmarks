@@ -219,11 +219,11 @@ function Ops:PreviewJunk()
     self.autoSalePending = nil -- A deliberate preview takes priority over a delayed auto-sale.
     local preview, _, total, held, more = self:CollectJunk(12)
     local kept = heldSummary(held)
+    local changed = held.review and A.Store:ChangedStacks("junk", true) or {}
     local function keepChanged()
-        if A.Store:KeepChanged("junk", true) then self:PreviewJunk() end
+        if A.Store:KeepChanged(changed) then self:PreviewJunk() end
     end
     if #preview == 0 then
-        local changed = held.review and A.Store:ChangedStacks("junk", true) or {}
         if #changed > 0 then
             A.UI:Confirm("BagMarks: Changed stacks", changedJunkText(changed), "Keep marks", keepChanged, "Not now")
             return
@@ -438,6 +438,7 @@ function Ops:Finish()
         local skipped = job.skipped and (" Skipped " .. job.skipped .. " moved or busy stack(s).") or ""
         A.Print(job.completed .. " marked stack(s) moved to your bank." .. skipped)
     else
+        A.Suggestions:Notify(job)
         local skipped = job.skipped and (" Skipped " .. job.skipped .. " moved or busy stack(s).") or ""
         local remaining = ""
         if not job.automatic then
@@ -541,7 +542,7 @@ function Ops:Step()
     end
     -- Revalidate identity, mark, size and eligibility immediately before every action.
     local eligible, price = self:Eligible(item, entry.state)
-    if not eligible or item.itemID ~= entry.itemID or item.count ~= entry.count
+    if not eligible or item.itemID ~= entry.itemID or item.count ~= entry.count or item.link ~= entry.link
         or (job.kind == "mail" and not routeMatches(entry, job.recipient))
         or (job.kind == "junk" and price ~= entry.price) then
         self:Cancel("An item changed or is unavailable. Review the remaining marked items and try again.")
@@ -635,6 +636,7 @@ function Ops:Poll()
         -- Attached Mail keeps its mark until the letter is sent: removing an
         -- attachment or a failed send must not lose it. A confirmed sale is final.
         -- A banked stack is ready to take out again without its mark.
+        if job.kind == "junk" then A.Suggestions:Record(job, job.pending) end
         if job.kind ~= "mail" then A.Store:Forget(job.pending.guid) end
         job.completed = job.completed + 1
         job.pending = nil

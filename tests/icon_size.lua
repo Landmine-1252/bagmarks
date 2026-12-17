@@ -278,6 +278,28 @@ return function(M, A, test, eq, mark)
         eq(A.Store:Get("Item-A"), "mail")
     end)
 
+    test("Blizzard, Bagnon and Ellesmere inventory marks retain Bottom right on new buttons", function()
+        M.bagnon(); M.ellesmere(); A.Bags:InstallHooks()
+        mark("Item-Position", 0, 1, "mail")
+        local function icons()
+            local _, native = nativeSlot(0, 1)
+            local bagnon = M.bagnonButton(0, 1); M.bagnonUpdate(bagnon)
+            local row = M.ellesmereButton(0, 1, true); paint(row)
+            return { native.icon, A.Bags.overlays[bagnon].icon, A.Bags.overlays[row].icon }
+        end
+        local function check(marks, position)
+            for _, icon in ipairs(marks) do
+                eq(icon:IsVisible(), true); eq(icon.point[1], position); eq(icon.point[3], position)
+            end
+        end
+        local open = icons()
+        check(open, "TOPRIGHT")
+        A.SetOption("iconPosition", "BOTTOMRIGHT")
+        check(open, "BOTTOMRIGHT")
+        A.Store:Initialize()
+        check(icons(), "BOTTOMRIGHT")
+    end)
+
     test("marks sit at the chosen corner or the center for small and medium sizes", function()
         mark("Item-A", 0, 1, "locked")
         local button, overlay = nativeSlot(0, 1)

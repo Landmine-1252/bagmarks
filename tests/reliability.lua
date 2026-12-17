@@ -101,18 +101,36 @@ return function(M, A, test, eq, mark)
     end
 
     for _, block in ipairs({ "cursor", "spell target" }) do
-        test("Stop Selling cancels a batch waiting on a " .. block, function()
+        test("Stop credits a completed sale if a " .. block .. " is active before confirmation", function()
+            A.SetOption("autoSellJunk", true); junk(2); openMerchant(); M.tick(.2)
+            if block == "cursor" then holdCursor() else M.targeting = true end
+            A.Slash("stop"); M.tick(1)
+            eq(#M.sold, 1); eq(A.Operations.lastResult.completed, 1)
+            eq(A.Store:Get("Item-J1"), nil); eq(A.Store:Get("Item-J2"), "junk")
+            if block == "cursor" then eq(A.Protection:CursorGUID(), "Item-Cursor") end
+        end)
+
+        test("/bm stop cancels a batch waiting on a " .. block, function()
             A.SetOption("autoSellJunk", true); junk(3); openMerchant(); M.tick(.2)
             if block == "cursor" then holdCursor() else M.targeting = true end
             M.tick(.4)
-            local button = A.Operations.sellButton
-            eq(button:GetText(), "Stop Selling"); eq(button:IsEnabled(), true)
-            button:Fire("OnClick")
+            eq(A.Operations.job.kind, "junk")
+            A.Slash("stop")
             if block == "cursor" then ClearCursor() else M.targeting = false end
             M.tick(3)
             eq(M.saleAttempts, 1); eq(A.Operations.job, nil)
         end)
     end
+
+    test("Stop cannot treat the pending stack on the cursor as sold", function()
+        A.SetOption("autoSellJunk", true); junk(2); M.rejectSale = true
+        openMerchant(); M.tick(.2)
+        C_Container.PickupContainerItem(0, 1)
+        A.Slash("stop"); M.tick(1)
+        eq(A.Protection:CursorGUID(), "Item-J1")
+        eq(A.Operations.lastResult.completed, 0); eq(A.Store:Get("Item-J1"), "junk")
+        ClearCursor(); M.tick(1); eq(M.saleAttempts, 1)
+    end)
 
     test("a manual batch reports stacks left for the next batch and why others stay", function()
         for slot = 1, 14 do mark("Item-J" .. slot, 0, slot, "junk", { itemID = 100 + slot }) end
@@ -217,7 +235,7 @@ return function(M, A, test, eq, mark)
         eq(A.Operations.job, nil); assert(lastMessage():find("refused the attachment", 1, true), lastMessage())
     end)
 
-    test("typing a new recipient after leaving a reply lets Attach Marked Items work", function()
+    test("typing a new recipient after leaving a reply allows the attach command", function()
         A.db.autoAttachMail = false
         local stack = mailStack(1)
         openSend(); M.tick(0)
@@ -228,7 +246,7 @@ return function(M, A, test, eq, mark)
         SendMailFrame:Hide(); SendMailFrame.sendMode = "send"; SendMailFrame:Show(); M.tick(0)
         A.Operations:AttachMail(); eq(next(M.attachments), nil)
         SendMailNameEditBox:SetText("Bankalt"); SendMailNameEditBox:Fire("OnTextChanged", true)
-        A.Operations.mailButton:Fire("OnClick"); M.tick(1)
+        A.Slash("attach"); M.tick(1)
         eq(M.attachments[1], stack); eq(SendMailSubjectEditBox:GetText(), "Re: Order")
     end)
 

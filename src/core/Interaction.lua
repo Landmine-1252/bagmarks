@@ -29,22 +29,21 @@ end
 
 function Interaction:Active()
     -- A carried item needs the normal drop click, even while marking mode is on.
-    if not A.IsEnabled() or GetCursorInfo() then return false end
+    if not A.IsEnabled() or not self:ChordActive() or A.API:CursorBusy() then return false end
     if A.InCombat() and ((SpellIsTargeting and SpellIsTargeting())
         or (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus())) then return false end
-    -- Require an exact chord so extra modifiers remain available to the game.
-    -- Mode adds an unmodified click; it does not remove the configured shortcut.
-    return self:ChordActive()
+    return true
 end
 
 function Interaction:Matches(button)
     return button == A.db.mouseButton and self:Active()
 end
 
-function Interaction:Shortcut()
-    local mouse = self.buttonLabels[A.db.mouseButton]
-    if A.mode or A.db.modifier == "MODE" or A.db.modifier == "NONE" then return mouse end
-    return self.modifierLabels[A.db.modifier] .. " + " .. mouse
+function Interaction:Shortcut(options)
+    local settings = options or A.db
+    local mouse = self.buttonLabels[settings.mouseButton]
+    if (not options and A.mode) or settings.modifier == "MODE" or settings.modifier == "NONE" then return mouse end
+    return self.modifierLabels[settings.modifier] .. " + " .. mouse
 end
 
 function Interaction:Hint()

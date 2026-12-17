@@ -17,7 +17,6 @@ local destinationLabels = { name = "Name rule", category = "Material rule", qual
 local qualityChoices = { { 0 }, { 1 }, { 2 }, { 2, true }, { 3 }, { 3, true }, { 4 }, { 4, true }, { 5 } }
 local matchHints = { id = "Enter an item ID or paste an item link", name = "Part of the item name. * matches any text" }
 local nameIcon = "Interface\\Icons\\INV_Misc_Spyglass_03"
-local scopeIcons = { account = "Interface\\Icons\\INV_Misc_GroupNeedMore", character = "Interface\\Icons\\INV_Misc_Head_Human_01" }
 local warning = { 1, .55, .3 }
 local previewLimit = 3
 
@@ -40,13 +39,14 @@ local function loopText(path)
 end
 
 -- A small arrow button that moves a rule up or down the priority list.
-local function arrowButton(parent, texture, x, y, onClick, tip)
+local function arrowButton(parent, direction, x, y, onClick, tip)
     local button = CreateFrame("Button", nil, parent)
-    button:SetSize(22, 18)
+    button:SetSize(32, 20)
     button:SetPoint("TOPLEFT", x, y)
     button.icon = button:CreateTexture(nil, "ARTWORK")
-    button.icon:SetAllPoints(button)
-    button.icon:SetTexture(texture)
+    button.icon:SetSize(17, 17)
+    button.icon:SetPoint("CENTER")
+    UI.Glyph(button.icon, direction, "accent")
     button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
     button:SetScript("OnClick", onClick)
     UI.Tip(button, tip, "Rules are checked from the top. The first turned-on rule that matches an item decides.")
@@ -69,7 +69,7 @@ local function scopeButton(parent, size, onClick, scopeOf)
     UI.Tip(button, "Applies to", function() return scopeTip(scopeOf()) end)
     function button:SetScope(scope)
         self.scope = scope
-        self.icon:SetTexture(scopeIcons[scope])
+        UI.Glyph(self.icon, scope, scope == "character" and "sky" or "muted")
     end
     return button
 end
@@ -104,6 +104,7 @@ local function suggestedQuality(id)
 end
 
 function S:RuleName(id)
+    self.requestedRuleItems = self.requestedRuleItems or {}
     local name = itemName(id)
     if not name and not self.requestedRuleItems[id] and C_Item and C_Item.RequestLoadItemDataByID then
         self.requestedRuleItems[id] = true
@@ -128,6 +129,7 @@ function S:RuleItemLoaded(id, success)
     if self.requestedRuleItems[id] then
         local name = itemName(id)
         if name then self.requestedRuleItems[id] = nil end
+        if name and self.frame and self.frame:IsVisible() then A.QueueRefresh() end
         if self.ruleFrame and self.ruleFrame:IsShown() and self.editKind == "id" and itemID(self.ruleItem:GetText()) == id then
             self.ruleName:SetText(name or ("Item " .. id))
         end
@@ -140,14 +142,14 @@ end
 
 function S:CreateRuleList(panel)
     local w = self.width
-    self.requestedRuleItems, self.ruleRows, self.rulePage = {}, {}, 1
+    self.ruleRows, self.rulePage = {}, 1
     local search = UI.Input(panel, 0, 0, w - 126, "Search by item, text, mark or recipient")
     self.ruleSearch = search
     search:HookScript("OnTextChanged", function() self.rulePage = 1; self:RefreshRules() end)
     search:SetScript("OnEnterPressed", function() search:ClearFocus() end)
     search:SetScript("OnEscapePressed", function() search:SetText(""); search:ClearFocus() end)
     self.addRule = UI.Button(panel, "Add rule", 114, w - 114, -1, function() self:EditRule() end)
-    UI.Select(self.addRule, true)
+    UI.Primary(self.addRule)
 
     local function filterMenu(x, width, choices, includeRecipients)
         local button = UI.MenuButton(panel, choices[1][2], width, x, -37, function(owner)
@@ -195,9 +197,22 @@ function S:CreateRuleList(panel)
     UI.Label(panel, "New copies", 332, -83, "GameFontHighlightSmall")
     self.ruleAddressHeading = UI.Label(panel, "When mailed", 432, -83, "GameFontHighlightSmall")
     UI.Label(panel, "Order", w - 38, -83, "GameFontHighlightSmall")
+    UI.Line(panel, 0, -99, w)
+    UI.Line(panel, 0, -414, w)
     for i = 1, pageSize do
         local row = UI.ListButton(panel, "", w, 0, -103 - (i - 1) * 44, function(owner) self:EditRule(owner.key) end)
         row:SetHeight(42)
+        row:EnableMouseWheel(true)
+        row:SetScript("OnMouseWheel", function(_, delta)
+            local button = delta > 0 and self.prevRules or self.nextRules
+            if button:IsEnabled() then
+                self.rulePage = self.rulePage + (delta > 0 and -1 or 1)
+                self:RefreshRules()
+            end
+        end)
+        local fill = row:CreateTexture(nil, "BACKGROUND")
+        fill:SetAllPoints(row)
+        fill:SetColorTexture(unpack(i % 2 == 0 and UI.colors.row or UI.colors.panel))
         row.number = UI.Label(row, "", 2, -14, "GameFontHighlightSmall")
         row.number:SetWidth(24)
         row.number:SetJustifyH("RIGHT")
@@ -217,6 +232,8 @@ function S:CreateRuleList(panel)
         row.item:SetSize(196, 16)
         row.item:SetWordWrap(false)
         row.id = UI.Label(row, "", 98, -23, "GameFontHighlightSmall")
+        row.id:SetSize(196, 16)
+        row.id:SetWordWrap(false)
         row.mark = UI.Label(row, "", 332, -14, "GameFontHighlightSmall")
         row.mark:SetSize(96, 16)
         row.mark:SetWordWrap(false)
@@ -228,12 +245,15 @@ function S:CreateRuleList(panel)
             label:SetSize(w - 470, 16)
             label:SetWordWrap(false)
         end
-        row.up = arrowButton(row, "Interface\\ChatFrame\\UI-ChatIcon-ScrollUp-Up", w - 30, -2,
+        row.up = arrowButton(row, "up", w - 36, -1,
             function() self:MoveRule(row.key, -1) end, "Move up")
-        row.down = arrowButton(row, "Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up", w - 30, -22,
+        row.down = arrowButton(row, "down", w - 36, -21,
             function() self:MoveRule(row.key, 1) end, "Move down")
         UI.Tip(row, "Edit rule", function()
             local value = row.item:GetText() .. "\nNew copies   " .. row.mark:GetText()
+            if row.itemID and A.Stock:Target(row.itemID) > 0 then
+                value = value .. "\nKeep " .. A.Stock:Target(row.itemID) .. " in this character's bags."
+            end
             if not A.MailFeaturesEnabled() then return value end
             if row.loop then return value .. "\nMail loop: " .. row.loop .. "\nChange one of these recipients." end
             if row.itemID then return value .. "\n" .. A.MailRoutes:Tooltip(row.itemID, A.Rules:Get(row.key) and A.Rules:Get(row.key).mark) end
@@ -265,8 +285,9 @@ function S:ShowSuggestions()
         A.Print("Finish editing the current rule first.")
         return
     end
-    self:OpenItemRoutes()
     local list = A.Suggestions:List()
+    if #list > 1 then return self:OpenReview("rules") end
+    self:OpenItemRoutes()
     if #list == 0 or not MenuUtil or not MenuUtil.CreateContextMenu then
         A.Print("No rule suggestions available. Check your settings in /bm > Item rules.")
         return
@@ -274,6 +295,7 @@ function S:ShowSuggestions()
     self.ruleSearch:ClearFocus()
     MenuUtil.CreateContextMenu(self.suggestionButton, function(_, root)
         root:CreateTitle("Choose a rule to review")
+        root:CreateButton("Review multiple rules...", function() self:OpenReview("rules") end)
         if #list > 10 then root:SetScrollMode(320) end
         for _, row in ipairs(list) do
             local action = row.to and ("Mail to " .. A.MailRoutes:DisplayName(row.to)) or "Junk"
@@ -360,10 +382,12 @@ function S:RefreshRules(revealKey)
             local title = kind == "id" and self:RuleName(value) or A.Rules:Describe(key)
             local detail = kind == "id" and ("ID " .. value) or kind == "quality" and "Item quality"
                 or kind == "category" and "Crafting material" or "Any matching item"
+            local keep = kind == "id" and A.Stock:Target(value) or 0
+            if keep > 0 then detail = detail .. "   /   Keep " .. keep end
             local mark = A.states[state] or "None"
             if state and not A.IsFeatureEnabled(state) then mark = mark .. " (off)" end
             local where = scope == "character" and "this character" or "all characters account"
-            local searchable = title .. " " .. (kind == "id" and value or "") .. " " .. mark .. " " .. filterName
+            local searchable = title .. " " .. detail .. " " .. mark .. " " .. filterName
                 .. " " .. (reason or "") .. " " .. where .. (rule.off and " turned off" or "")
             if search == "" or searchable:lower():find(search, 1, true) then
                 local level = kind == "quality" and A.Rules:ParseQuality(value)
@@ -428,6 +452,8 @@ function S:RefreshRules(revealKey)
                 row.icon:SetVertexColor(tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255)
             else row.icon:SetVertexColor(1, 1, 1) end
         end
+        UI.RefreshTip(row)
+        UI.RefreshTip(row.scope)
     end
     self.ruleEmpty:SetShown(#rows == 0)
     self.ruleEmpty:SetText(total > 0 and "No rules match. Clear filters to see all rules."
@@ -441,10 +467,7 @@ function S:RefreshRules(revealKey)
     self.addRule:SetEnabled(not A.readOnly and A.AnyFeatureEnabled() and true or false)
     -- A suggestion may be waiting on a name or quality rule after login.
     -- Request those items only when the list is opened.
-    for _, row in ipairs(A.char.suggestions) do
-        if row.repeated and A.IsFeatureEnabled(row.state) then self:RuleName(row.itemID) end
-    end
-    local count = #A.Suggestions:List()
+    local count = #self:RefreshSuggestions()
     self.suggestionButton:SetText("Suggestions (" .. count .. ")")
     self.suggestionButton:SetEnabled(count > 0 and MenuUtil and type(MenuUtil.CreateContextMenu) == "function" or false)
 end
@@ -646,6 +669,7 @@ function S:CreateRuleEditor()
         end)
     end)
     self.rulePaused = UI.Label(f, "Item rules are paused in General.", 233, -155, "GameFontHighlightSmall")
+    self.ruleKeep = UI.Caption(f, "", 233, -152, 221, "GameFontHighlightSmall", "mint")
     self.ruleRecipientLabel = UI.Label(f, "When marked Mail, send to", 16, -191, "GameFontHighlightSmall")
     self.ruleChoose = self:ChooseButton(f, 386, -212, function() return recipient:GetText() end, function(address)
         self.pickedRuleAddress = address
@@ -732,6 +756,7 @@ function S:CreateRuleEditor()
     end)
     local cancel = UI.Button(f, "Cancel", 78, 268, -274, function() f:Hide() end)
     self.ruleSave = UI.Button(f, "Save rule", 98, 356, -274, saveRule)
+    UI.Primary(self.ruleSave)
     local function anchorBottom(widget, x, y)
         widget:ClearAllPoints()
         widget:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", x, y)
@@ -823,6 +848,10 @@ function S:RefreshRuleEditor()
     self.ruleMarkAvailable = available
     self.ruleMark:SetText(label)
     self.rulePaused:SetShown(not A.db.rememberItemTypes)
+    local id = self.editKind == "id" and itemID(self.ruleItem:GetText())
+    local keep = id and A.Stock:Target(id) or 0
+    self.ruleKeep:SetShown(A.db.rememberItemTypes and keep > 0)
+    if keep > 0 then self.ruleKeep:SetText("Keep " .. keep .. " on this character") end
     local hasMenu = MenuUtil and type(MenuUtil.CreateContextMenu) == "function" or false
     self.ruleMark:SetEnabled(hasMenu)
     self.ruleMatch:SetEnabled(hasMenu and not self.editingRule)

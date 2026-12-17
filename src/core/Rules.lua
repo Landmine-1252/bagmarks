@@ -354,12 +354,19 @@ local function narrower(a, b)
 end
 
 -- Rule entries { rule, kind, value, scope, guid, key } from one rule table.
-local function addEntries(list, rules, scope, guid)
+local function addEntries(list, rules, scope, guid, itemID, field)
     local prefix = prefixes[scope]
     for kind, bucket in pairs(Rules.buckets) do
-        for value, rule in pairs(rules[bucket]) do
-            list[#list + 1] = { rule = rule, kind = kind, value = value, scope = scope, guid = guid,
-                key = prefix .. ":" .. kind .. ":" .. value }
+        local function add(value, rule)
+            if rule and (not field or (rule[field] and not rule.off)) then
+                list[#list + 1] = { rule = rule, kind = kind, value = value, scope = scope, guid = guid,
+                    key = prefix .. ":" .. kind .. ":" .. value }
+            end
+        end
+        if kind == "id" and itemID then
+            add(itemID, rules.ids[itemID])
+        else
+            for value, rule in pairs(rules[bucket]) do add(value, rule) end
         end
     end
 end
@@ -404,13 +411,13 @@ end
 
 -- The rules that apply to a character, in priority order: account rules and
 -- that character's own. guid nil means this character, false account rules only.
-function Rules:Ordered(guid)
+function Rules:Ordered(guid, itemID, field)
     if guid == nil then guid = self:PlayerGUID() end
     local list = {}
-    addEntries(list, A.db.rules, "account")
+    addEntries(list, A.db.rules, "account", nil, itemID, field)
     local personal = guid and A.db.characterRules[guid]
-    if personal then addEntries(list, personal, "character", guid) end
-    table.sort(list, before)
+    if personal then addEntries(list, personal, "character", guid, itemID, field) end
+    if #list > 1 then table.sort(list, before) end
     return list
 end
 
@@ -442,6 +449,31 @@ function Rules:Place(key)
     local last = others[#others]
     rule.order = target and (target.rule.order - .5) or ((last and last.rule.order or 0) + 1)
     self:Renumber()
+end
+
+-- Newly approved exact character rules have equal specificity. Place them
+-- together where repeated Place calls would insert them, preserving the
+-- priority of every existing rule (including recipient-only item rules).
+function Rules:PlaceCharacterItems(new)
+    if #new == 0 then return end
+    local ordered, adding = allEntries(A.db), {}
+    for _, rule in ipairs(new) do adding[rule] = true end
+    local index, inserted = 0, false
+    local function insert()
+        for _, rule in ipairs(new) do
+            index = index + 1
+            rule.order = index
+        end
+        inserted = true
+    end
+    for _, entry in ipairs(ordered) do
+        if not adding[entry.rule] then
+            if not inserted and (entry.scope == "account" or entry.kind ~= "id") then insert() end
+            index = index + 1
+            entry.rule.order = index
+        end
+    end
+    if not inserted then insert() end
 end
 
 -- Swap a rule with its neighbor in this character's list (offset -1 moves
@@ -481,7 +513,9 @@ function Rules:Find(itemID, link, field, guid)
         -- This character's own rules are unknown until its GUID loads.
         if not guid and next(A.db.characterRules) then return nil, nil, true end
     end
-    for _, entry in ipairs(self:Ordered(guid or false)) do
+    -- An exact item rule can never match another ID. Look it up directly
+    -- before sorting it with the broader conditions that set this field.
+    for _, entry in ipairs(self:Ordered(guid or false, itemID, field)) do
         local rule, kind, value = entry.rule, entry.kind, entry.value
         if rule[field] and not rule.off then
             local matches

@@ -32,6 +32,7 @@ local function closeMail()
     if wasOpen then
         A.Operations:Cancel(nil, "mail")
         A.Refresh() -- Release our reusable-item holds only after every risk ends.
+        queueRefresh(true)
     end
 end
 
@@ -45,7 +46,6 @@ function A.Mail:OpenMailbox()
     end
     self:InstallHooks()
     if opening and A.mailOpen and self:Available() then self:NewDraft(true) end
-    A.Operations:CreateButtons()
     queueRefresh()
 end
 
@@ -64,23 +64,41 @@ end
 function A.Slash(message)
     local command = (message or ""):match("^%s*(%S*)"):lower()
     if command == "" then A.Settings:Toggle()
+    elseif command == "sell" then A.Operations:PreviewJunk()
+    elseif command == "deposit" then A.Operations:DepositBank(false)
+    elseif command == "attach" then
+        if message:find("^%s*%S+%s+%S") then
+            A.Print("Type the recipient in the To field, then use /bm attach on its own.")
+        elseif not A.Mail:Available() then
+            A.Print("Enable mail in BagMarks settings first.")
+        else A.Operations:AttachMail(false) end
+    elseif command == "stop" then A.Operations:Stop()
     elseif command == "mode" then A.ToggleMode()
     elseif command == "minimap" then A.SetOption("minimap", not A.db.minimap)
     elseif command == "theme" then A.CycleTheme()
     elseif command == "suggestions" then A.Settings:ShowSuggestions()
+    elseif command == "overview" then A.Settings:OpenPage("Overview")
+    elseif command == "review" then A.Settings:OpenReview("rules")
+    elseif command == "cleanup" then A.Settings:OpenReview("cleanup")
+    elseif command == "stock" then A.Settings:OpenPage("Stock")
+    elseif command == "professions" then A.Settings:OpenPage("Professions")
+    elseif command == "safeguards" then A.Settings:OpenPage("Safeguards")
     elseif command == "backup" then
         A.Settings:SelectTab("Backup")
         A.Settings.frame:Show()
         A.Settings.frame:Raise()
     elseif command == "debug" then A.Diagnostics:Open(message:match("^%s*%S+%s*(.-)%s*$"))
     elseif command == "reset" then
-        local shortcut = A.Interaction.modifierLabels[A.defaults.modifier] .. " + " .. A.Interaction.buttonLabels[A.defaults.mouseButton]
-        A.UI:Confirm("Reset BagMarks settings?", "Restore all features, the default controls and the default appearance. Clear every mail recipient, including those in item rules, and reset this character's mail preferences.\n\nItem rules keep their marks but are paused until you turn on Apply saved item rules in General.\n\nYour marks and keybindings are kept.\n\nDefault shortcut: " .. shortcut, "Reset settings", function() A.Store:ResetSettings() end)
+        local shortcut = A.Interaction:Shortcut(A.defaults)
+        A.UI:Confirm("Reset BagMarks settings?", "Turn on automatic Junk sales, deposits and mail attachments. Clear mail recipients, preferred crafters, this character's routing preferences and review history.\n\nItem rules keep their marks but are paused until you turn on Apply saved item rules in General.\n\nYour marks, stock targets and keybindings are kept.\n\nDefault shortcut: " .. shortcut, "Reset settings", function() A.Store:ResetSettings() end)
     else
         A.Print("/bm opens settings. Use /bm mode to mark several items.")
+        A.Print("/bm stop interrupts a batch. Use /bm sell to review Junk, /bm deposit to bank items or /bm attach to prepare a letter.")
         A.Print("/bm minimap toggles the minimap button. /bm theme changes your icons.")
         A.Print("/bm backup exports or imports your settings and item rules.")
         A.Print("/bm suggestions shows rules for items you often sell or mail.")
+        A.Print("/bm overview shows destinations. /bm review approves rules. /bm cleanup reviews clutter.")
+        A.Print("/bm stock sets quantities. /bm professions routes materials. /bm safeguards protects Junk.")
         A.Print("/bm reset restores preferences. /bm debug or /bmcheck opens diagnostics.")
     end
 end
@@ -100,8 +118,9 @@ local function initialize()
     A.Diagnostics:Create()
     A.Settings:RegisterCategory()
     A.Protection:ObserveBulkSales()
+    A.Insights:WatchBuyback()
     A.Mail:InstallHooks()
-    A.Operations:CreateButtons()
+    A.Operations:InstallJunkGuard()
     if A.Store.freshStart then
         A.Print("BagMarks " .. A.version .. " starts fresh. Marks, rules and settings from earlier versions were cleared. Lock the items you want to protect again.")
     end
@@ -120,15 +139,17 @@ function events.ADDON_LOADED(name)
         -- Blizzard panels and replacement bags can arrive after login.
         A.Bags:InstallHooks()
         A.Mail:InstallHooks()
-        A.Operations:CreateButtons()
+        A.Operations:InstallJunkGuard()
         A.Settings:RegisterCategory()
         queueRefresh()
     end
 end
 
 local function playerIdentityChanged()
-    if A.IsEnabled() and A.MailFeaturesEnabled() then
-        A.MailRoutes:RememberPlayer()
+    if A.IsEnabled() then
+        if A.MailFeaturesEnabled() then A.MailRoutes:RememberPlayer() end
+        local row = A.Stock:Remember()
+        if row and not row.seen then queueRefresh(true) end
         A.Settings:RulesChanged()
         if A.Mail.pending and A.Mail.pending.waitingForSender then A.Mail:QueueDraftUpdate() end
     end
@@ -148,7 +169,11 @@ end
 events.PLAYER_LOGIN = events.PLAYER_ENTERING_WORLD
 
 -- Learning or dropping a profession changes which materials stay here.
-function events.SKILL_LINES_CHANGED() A.MailRoutes:RememberProfessions() end
+function events.SKILL_LINES_CHANGED()
+    A.MailRoutes:RememberProfessions()
+    A.Stock:Remember()
+    queueRefresh()
+end
 
 function events.PLAYER_LOGOUT()
     local field = A.Settings:EditingRecipient()
@@ -168,7 +193,7 @@ end
 function events.PLAYER_REGEN_ENABLED()
     A.Bags:CreateCombatInput()
     A.Bags:RefreshCombatInput()
-    A.Operations:CreateButtons()
+    A.Operations:InstallJunkGuard()
     A.Mail:QueueDraftUpdate()
     queueRefresh(true)
 end
@@ -179,10 +204,11 @@ function events.MERCHANT_SHOW()
     if opening then
         A.Operations:NewVisit("junk")
         A.Protection:MerchantOpened()
+        A.Insights:IndexBuyback()
         A.Store:RefreshInventory()
         A.Protection:SyncHolds()
     end
-    A.Operations:CreateButtons()
+    A.Operations:InstallJunkGuard()
     queueRefresh()
     if opening then
         A.Operations:AutoSellJunk()
@@ -199,6 +225,14 @@ end
 
 function events.MERCHANT_UPDATE()
     A.Protection:CheckBuyback()
+    -- The event can run inside BuybackItem, before its post-hook.
+    if not A.Insights.reindex then
+        A.Insights.reindex = true
+        C_Timer.After(0, function()
+            A.Insights.reindex = nil
+            A.Insights:IndexBuyback()
+        end)
+    end
     queueRefresh()
 end
 
@@ -235,6 +269,7 @@ end
 function events.MAIL_SEND_SUCCESS()
     A.Operations:Cancel(nil, "mail")
     if A.IsEnabled() and A.Mail:Available() then A.Mail:Sent() end
+    queueRefresh(true)
 end
 
 function events.MAIL_FAILED()
@@ -256,7 +291,6 @@ local function bankChanged(open)
     if opening then A.Operations:NewVisit("bank") end
     if not open then A.Operations:Cancel(nil, "bank") end
     A.Protection:SyncHolds()
-    A.Operations:CreateButtons()
     queueRefresh(true)
     if opening then A.Operations:DepositBank(true) end
 end
@@ -309,7 +343,10 @@ end
 function events.ITEM_DATA_LOAD_RESULT(id, success)
     A.Settings:RuleItemLoaded(id, success)
     if A.Mail.provisionalSubject then A.Mail:QueueDraftUpdate() end
-    if A.Store.incompleteInventory or (A.Safe(id) and A.Store:NeedsItemData(id)) then queueRefresh(true) end
+    if A.Store.incompleteInventory then queueRefresh(true); return end
+    if not A.Safe(id) then return end
+    local priceLoaded = A.Safe(success) and success and A.Settings:NeedsVendorPrice(id)
+    if A.Store:NeedsItemData(id) or priceLoaded then queueRefresh(true) end
 end
 events.GET_ITEM_INFO_RECEIVED = events.ITEM_DATA_LOAD_RESULT
 
@@ -351,7 +388,7 @@ end
 -- Button initialization, bag layout events and Ellesmere's item painter handle
 -- discovery. Only interaction state needs a periodic check for missed events.
 local elapsed = 0
-local lastRisk, lastTab, lastJunkButton, lastCompose
+local lastRisk, lastTab, lastJunkButton
 frame:SetScript("OnUpdate", function(_, delta)
     if not A.ready then return end
     elapsed = elapsed + delta
@@ -369,11 +406,10 @@ frame:SetScript("OnUpdate", function(_, delta)
         A.Protection:SyncHolds()
         A.Bags:Refresh()
     end
-    local tab = A.merchantOpen and MerchantFrame and MerchantFrame.selectedTab
+    local tab = A.merchantOpen and A.API:MerchantWindow() and MerchantFrame.selectedTab
     local junkButton = tab and MerchantSellAllJunkButton and MerchantSellAllJunkButton:IsVisible()
-    local compose = A.mailOpen and SendMailFrame and SendMailFrame:IsVisible()
-    if tab ~= lastTab or junkButton ~= lastJunkButton or compose ~= lastCompose then
-        lastTab, lastJunkButton, lastCompose = tab, junkButton, compose
+    if tab ~= lastTab or junkButton ~= lastJunkButton then
+        lastTab, lastJunkButton = tab, junkButton
         A.Operations:RefreshButtons()
     end
 end)

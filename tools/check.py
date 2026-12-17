@@ -64,9 +64,9 @@ for name, (expected_width, expected_height) in texture_sizes(addon_version).item
 icon_path = re.search(r"^## IconTexture: (.+)$", toc, re.MULTILINE)[1]
 assert icon_path.startswith("Interface\\AddOns\\BagMarks\\")
 assert (root / icon_path.removeprefix("Interface\\AddOns\\BagMarks\\").replace("\\", "/")).is_file()
-readme = (root / "README.md").read_text()
-for link in re.findall(r'\]\(([^)]+)\)|src="([^"]+)"', readme):
-    target = next(part for part in link if part)
-    if not target.startswith(("https://", "http://", "#")):
-        assert (root / target).is_file(), target
+for document in (root / "README.md", root / "docs" / "GUIDE.md"):
+    for link in re.findall(r'\]\(([^)]+)\)|src="([^"]+)"', document.read_text()):
+        target = next(part for part in link if part)
+        if not target.startswith(("https://", "http://", "#")):
+            assert (document.parent / target.split("#", 1)[0]).is_file(), (document, target)
 print("Static checks passed: manifest, Lua 5.1 syntax, XML, textures, and safety rules.")

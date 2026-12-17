@@ -56,8 +56,10 @@ local function available(row, link)
     if row.state == "mail" then
         if not A.MailRoutes:OneTimeRecipient(row.to) then return false end
         local to, _, _, unassigned = A.MailRoutes:Resolve(id, "mail", link)
-        if row.oneOff then return unassigned == true end
-        return A.MailRoutes:SameRecipient(to, row.to)
+        if row.oneOff then
+            return unassigned == true and not A.MailRoutes:LoopPath(id, link, nil, row.to)
+        end
+        return A.MailRoutes:SameRecipient(to, row.to) and not A.MailRoutes:LoopPath(id, link, nil, to)
     end
     return true
 end

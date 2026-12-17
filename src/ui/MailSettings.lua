@@ -59,7 +59,8 @@ end
 
 function S:EditingMailRoute()
     -- Item rules commit on Save. Other recipients commit when focus leaves the field.
-    return (self.ruleFrame and self.ruleFrame:IsVisible()) or self:EditingRecipient()
+    return (self.ruleFrame and self.ruleFrame:IsVisible()) or (self.targetFrame and self.targetFrame:IsVisible())
+        or self:EditingRecipient()
 end
 
 local function addAddress(settings, page, key, label, texture, y, tip, hint)
@@ -109,7 +110,9 @@ end
 function S:CreateMailPanel()
     local w, parent = self.width, self.panels.Mail
     self.recipeBack = UI.Button(parent, "Recipients", 122, 0, 0, function() self:ShowMailRecipes(false) end)
+    UI.Select(self.recipeBack, true)
     self.recipeButton = UI.Button(parent, "Profession recipes", 146, 128, 0, function() self:ShowMailRecipes(true) end)
+    self.professionLink = UI.Button(parent, "Professions", 124, w - 247, 0, function() self:SelectTab("Professions") end)
     self.mailRulesButton = UI.Button(parent, "Item rules", 116, w - 116, 0, function() self:OpenItemRoutes() end)
     local panel = CreateFrame("Frame", nil, parent)
     panel:SetSize(w, 455)
@@ -137,7 +140,7 @@ function S:CreateMailPanel()
         .. "crafting professions uses them: Alchemy, Blacksmithing, Enchanting, Engineering, Leatherworking or Tailoring. "
         .. "For example, Fine Thread stays with your leatherworker instead of going to your tailor. "
         .. "An item rule with a recipient still sends it.")
-    UI.Label(regular, "Mark new", w - 46, -104, "GameFontHighlightSmall")
+    UI.Caption(regular, "Mark new", w - 68, -100, 68, "GameFontHighlightSmall", "muted", "RIGHT")
     self.materialChecks = {}
     for i, material in ipairs(A.MailRoutes.materials) do
         local y = -120 - (i - 1) * 28
@@ -173,15 +176,14 @@ function S:CreateMailPanel()
         "The character that holds your guild's items. Item rules can send Mail here: choose Guild bank as a rule's recipient. "
         .. "Change this name and every guild bank rule follows.", "Guild bank character")
 
-    local mailbox = UI.Panel(panel, 0, -382, w, 50)
+    local mailbox = UI.Panel(panel, 0, -382, w, 41)
     self.mailboxOptions = mailbox
-    UI.Label(mailbox, "At the mailbox", 12, -8, "GameFontNormal")
-    local half = w / 2
-    local fill = self:Check(mailbox, "autoFillRecipient", "Fill the To field", 8, -24, half - 18)
+    UI.Label(mailbox, "At the mailbox", 12, -13, "GameFontNormal")
+    local fill = self:Check(mailbox, "autoFillRecipient", "Fill the To field", 164, -8, 210)
     UI.Tip(fill, "Fill recipient", "Fill a fresh draft with the next recipient. You can also type a name in the To field.")
-    UI.Line(mailbox, half, -28, 1, 19)
-    local attach = self:Check(mailbox, "autoAttachMail", "Attach marked items", half + 8, -24, half - 16)
-    UI.Tip(attach, "Attach marked items", "Prepare one recipient's stacks at a time. Review each draft and click Send.")
+    UI.Line(mailbox, 385, -10, 1, 21)
+    local attach = self:Check(mailbox, "autoAttachMail", "Attach marked items", 410, -8, w - 422)
+    UI.Tip(attach, "Attach marked items", "Open Send Mail to prepare a letter. Click Send for each draft. Use /bm stop to pause or /bm attach to try again.")
 end
 
 function S:CreateMailRecipes()
@@ -228,6 +230,7 @@ function S:RefreshRecipient()
     self.recipeBack:SetShown(regular)
     self.recipeButton:SetShown(regular)
     self.mailRulesButton:SetShown(regular)
+    self.professionLink:SetShown(regular)
     local rows = {}
     for _, entry in ipairs({ { self.disenchanterRow, A.IsFeatureEnabled("disenchant") },
         { self.auctionRow, A.IsFeatureEnabled("auction") }, { self.mageRow, regular }, { self.guildRow, regular } }) do

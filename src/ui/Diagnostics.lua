@@ -6,8 +6,8 @@ A.Diagnostics = Diagnostics
 
 local function read(fn, ...)
     if type(fn) ~= "function" then return end
-    local ok, value = pcall(fn, ...)
-    if ok and A.Safe(value) then return value end
+    local ok, value, second = pcall(fn, ...)
+    if ok and A.Safe(value) then return value, A.Safe(second) and second or nil end
 end
 
 local function value(data)
@@ -89,30 +89,43 @@ local function otherAddOns()
     return "OtherAddOns (" .. #names .. "): " .. (#names > 0 and table.concat(names, ", ") or "none")
 end
 
--- Whether Blizzard's merchant window and the Sell Marked Junk button are where
--- the player can use them. Another addon can hide the window or move it off
--- screen to show its own vendor window.
 local function merchantWindow()
-    local frame, button = MerchantFrame, A.Operations.sellButton
-    local visible = button and button:IsVisible() or false
-    local onScreen
-    if visible then
-        local x, y = button:GetCenter()
-        local scale = button:GetEffectiveScale() / UIParent:GetEffectiveScale()
-        if x and y then
-            x, y = x * scale, y * scale
-            onScreen = x >= 0 and y >= 0 and x <= UIParent:GetWidth() and y <= UIParent:GetHeight()
-        end
-    end
-    return "MerchantWindow: shown=" .. value(frame and frame:IsShown() or false) .. ", tab=" .. value(frame and frame.selectedTab)
-        .. "; SellButton: visible=" .. value(visible) .. ", onScreen=" .. value(onScreen)
-        .. ", enabled=" .. value(button and button:IsEnabled() or false)
+    local _, vendor = read(A.API.MerchantWindow, A.API)
+    return "MerchantWindow: shown=" .. value(A.API:WindowVisible(MerchantFrame))
+        .. ", tab=" .. value(MerchantFrame and MerchantFrame.selectedTab)
+        .. ", ready=" .. value(A.API:MerchantReady())
+        .. ", pending=" .. value(A.Operations.autoSalePending ~= nil)
+        .. ", vendor=" .. value(vendor or "none")
+end
+
+local function bankWindow()
+    local _, live = read(A.API.BankWindow, A.API)
+    return "BankWindow: live=" .. value(live or "none")
+        .. ", ready=" .. value(read(A.API.BankReady, A.API))
+        .. ", pending=" .. value(A.Operations.autoDepositPending ~= nil)
 end
 
 local function lastQueue()
     local last = A.Operations.lastResult
     if not last then return "none" end
     return value(last.kind) .. ", completed=" .. value(last.completed) .. ", result=" .. value(last.result)
+end
+
+-- Read the actual labels before scanning. A failed paint can leave them
+-- behind the internal page number. Never include the player's search text.
+local function overview()
+    local settings = A.Settings
+    local list = settings.overview
+    if not list or not settings.panels.Overview:IsVisible() then return "Overview: closed" end
+    local function label(widget)
+        local text = read(widget.GetText, widget)
+        return text == "" and "empty" or value(text)
+    end
+    local search = read(settings.bagSearch.GetText, settings.bagSearch)
+    return "Overview: page=" .. value(list.page) .. "/" .. value(list.pages)
+        .. ", range=" .. label(list.count) .. ", filter=" .. value(list.filter or "all")
+        .. ", vendor=" .. label(settings.summary.junk.total) .. ", held=" .. label(settings.summary.held.total)
+        .. ", searching=" .. value(type(search) == "string" and search ~= "")
 end
 
 -- Whether the sale or mail helper would use a marked stack now, and why not.
@@ -122,7 +135,7 @@ local function helperStatus(item, state)
     local ok, blocker = pcall(A.Operations.Blocker, A.Operations, item, state)
     local status = not ok and "unknown" or blocker and ("kept, " .. (A.Operations.holdReasons[blocker] or value(blocker))) or "ready"
     if A.IsMailMark(state) then
-        local resolved, to, source = pcall(A.MailRoutes.Resolve, A.MailRoutes, item.itemID, state, item.link)
+        local resolved, to, source = pcall(A.MailRoutes.Resolve, A.MailRoutes, item.itemID, state, item.link, item.guid)
         status = status .. "; destination=" .. (not resolved and "unknown"
             or ((to and "assigned" or "none") .. " (" .. value(source) .. ")"))
     end
@@ -132,6 +145,7 @@ end
 function Diagnostics:Report(itemID)
     local mailbox = A.API:MailInteractionActive()
     local risk = read(A.Protection.RiskyContext, A.Protection)
+    local counts = A.Rules:Counts()
     local lines = {
         "BagMarks " .. A.version .. " diagnostics",
         "ProtectionRevision=" .. value(A.protectionRevision),
@@ -148,15 +162,19 @@ function Diagnostics:Report(itemID)
             .. "; icons=" .. value(A.db.overlays) .. "; labels=" .. value(A.db.tooltips),
         blizzardBags(),
         itemButtons(),
+        overview(),
         "MarkingClicks: caught=" .. A.Bags.clicks.caught .. ", missed=" .. A.Bags.clicks.missed,
         "EllesmereRegistered=" .. value(A.Ellesmere.registered ~= nil),
         "EllesmereRefreshEnabled=" .. value(EUI_Bags and EUI_Bags.refreshEnabled),
-        "Baganator: loaded=" .. value(Baganator ~= nil) .. ", registered=" .. value(A.Baganator.registered == true)
+        "Baganator: loaded=" .. value(Baganator ~= nil and not A.DaylightUI:Shim()) .. ", registered=" .. value(A.Baganator.registered == true)
             .. ", inCorner=" .. value(A.Baganator:Active() == true)
-            .. "; Bagnon: loaded=" .. value(Bagnon ~= nil) .. ", hooked=" .. value(A.Bagnon.hooked == true),
+            .. "; Bagnon: loaded=" .. value(Bagnon ~= nil) .. ", hooked=" .. value(A.Bagnon.hooked == true)
+            .. "; BetterBags: hooked=" .. value(A.BetterBags.registered == true)
+            .. "; DaylightUI: bags=" .. value(A.DaylightUI:Shim()),
         "Contexts: merchant=" .. value(A.merchantOpen) .. ", mail=" .. value(A.mailOpen)
             .. ", trade=" .. value(A.tradeOpen) .. ", bank=" .. value(A.bankOpen) .. ", auction=" .. value(A.auctionOpen),
         merchantWindow(),
+        bankWindow(),
         "LiveMailbox=" .. value(mailbox) .. "; riskyContext=" .. value(risk),
         "Targeting: active=" .. value(read(SpellIsTargeting)) .. ", item=" .. value(read(SpellCanTargetItem))
             .. ", itemID=" .. value(read(SpellCanTargetItemID)),
@@ -164,17 +182,19 @@ function Diagnostics:Report(itemID)
             .. "; stopping=" .. value(A.Protection.stopping == true),
         "CursorProtection: pending=" .. value(A.Protection.cursorCheck ~= nil)
             .. ", checks=" .. value(A.Protection.cursorChecks or 0) .. ", returns=" .. value(A.Protection.cursorReturns or 0),
-        "AutoSell=" .. value(A.db.autoSellJunk) .. "; rememberItemTypes=" .. value(A.db.rememberItemTypes)
+        "AutoSell=" .. value(A.db.autoSellJunk) .. "; autoDeposit=" .. value(A.db.autoDepositBank)
+            .. "; rememberItemTypes=" .. value(A.db.rememberItemTypes)
             .. "; materialMarks=" .. materialList()
             .. "; keepProfessionMaterials=" .. value(A.db.keepProfessionMaterials) .. "; professions=" .. professionList()
             .. "; mailAutofill=" .. value(A.db.autoFillRecipient)
             .. "; mailAutoAttach=" .. value(A.db.autoAttachMail)
             .. "; recipientConfigured=" .. value(A.char.recipient ~= "" or next(A.db.mailRoutes) ~= nil or A.Rules:HasRecipients()),
-        "Rules: item=" .. A.Rules:Counts().account.id .. ", name=" .. A.Rules:Counts().account.name
-            .. ", material=" .. A.Rules:Counts().account.category
-            .. ", quality=" .. A.Rules:Counts().account.quality .. "; character item=" .. A.Rules:Counts().character.id
-            .. ", name=" .. A.Rules:Counts().character.name .. ", material=" .. A.Rules:Counts().character.category
-            .. ", quality=" .. A.Rules:Counts().character.quality,
+        "Rules: item=" .. counts.account.id .. ", name=" .. counts.account.name .. ", material=" .. counts.account.category
+            .. ", quality=" .. counts.account.quality .. "; character item=" .. counts.character.id
+            .. ", name=" .. counts.character.name .. ", material=" .. counts.character.category .. ", quality=" .. counts.character.quality,
+        "Sale safeguards quality=" .. A.db.protectQuality .. ", gold=" .. A.db.protectGold .. ", minutes=" .. A.db.protectBuyback,
+        "SupplyStock=" .. value(A.char.supplyStock) .. ", professionRouting=" .. value(A.char.routeProfessions)
+            .. ", trackCleanup=" .. value(A.char.trackCleanup) .. ", incompleteBags=" .. value(A.Store.incompleteCarried),
         "Mail draft: senderKnown=" .. value(A.MailRoutes:PlayerAddress() ~= nil)
             .. ", composeVisible=" .. value(SendMailFrame and SendMailFrame:IsVisible() or false)
             .. ", waitingForSender=" .. value(A.Mail.pending and A.Mail.pending.waitingForSender or false),
@@ -194,7 +214,21 @@ function Diagnostics:Report(itemID)
     end
 
     local items = {}
-    for _, item in pairs(A.API:Scan(true)) do
+    local scanned = A.API:Scan(true)
+    local plans = {}
+    if A.CanAct() then
+        local ok, rows = pcall(A.Operations.Plan, A.Operations, scanned, nil, A.db.autoSellJunk)
+        if ok then
+            local vendor, held = 0, 0
+            for _, row in ipairs(rows) do
+                plans[row.guid] = row
+                if row.held then held = held + 1
+                elseif row.kind == "junk" then vendor = vendor + 1 end
+            end
+            lines[#lines + 1] = "Bag plan: stacks=" .. #rows .. ", vendor=" .. vendor .. ", held=" .. held
+        end
+    end
+    for _, item in pairs(scanned) do
         if (itemID and item.itemID == itemID) or (not itemID and A.char.marks[item.guid]) then
             items[#items + 1] = item
         end
@@ -238,6 +272,11 @@ function Diagnostics:Report(itemID)
             .. "; mark=" .. label .. "; review=" .. value(A.char.review[item.guid] == true)
         lines[#lines + 1] = "  " .. reason
         if state == "junk" or A.IsReservedMark(state) then lines[#lines + 1] = "  Helper: " .. helperStatus(item, state) end
+        local plan = plans[item.guid]
+        if plan then
+            lines[#lines + 1] = "  Planned=" .. plan.count .. "/" .. plan.whole .. ", reserve=" .. A.Stock:Target(item.itemID)
+                .. ", held=" .. (plan.held or "none") .. ", safeguard=" .. (plan.guard or "none")
+        end
         lines[#lines + 1] = "  reusable: slot=" .. value(slotReusable) .. ", lookup=" .. value(lookupReusable)
             .. "; held: native=" .. value(nativeHeld) .. ", owned=" .. value(owned) .. "; busy=" .. value(item.busy)
         lines[#lines + 1] = "  Lookup data: " .. metadata(matches and lookup or nil)

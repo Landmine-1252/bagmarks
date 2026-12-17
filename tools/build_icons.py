@@ -300,10 +300,97 @@ def color_masks(media):
     circle.resize((32, 32), Image.Resampling.LANCZOS).save(media / "Circles.tga", compression=None)
 
 
+def navigation(media):
+    """Eleven page icons in Settings.lua order, followed by five control icons."""
+    size = 20 * SCALE
+    sheet = Image.new("RGBA", (size * 4, size * 4))
+
+    def stroke(*points, weight=1.65):
+        path = [(round(x * SCALE), round(y * SCALE)) for x, y in points]
+        width = round(weight * SCALE)
+        draw.line(path, "white", width=width, joint="curve")
+        radius = width // 2
+        for x, y in (path[0], path[-1]):
+            draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill="white")
+
+    def frame(x1, y1, x2, y2, radius=1.4):
+        bounds = tuple(round(n * SCALE) for n in (x1, y1, x2, y2))
+        draw.rounded_rectangle(bounds, radius=round(radius * SCALE), outline="white", width=round(1.7 * SCALE))
+
+    for i in range(16):
+        tile = Image.new("RGBA", (size, size))
+        draw = ImageDraw.Draw(tile)
+        if i == 0:  # Inventory slots
+            for x in (2, 11):
+                for y in (2, 11):
+                    frame(x, y, x + 7, y + 7)
+        elif i == 1:  # Checked list
+            for y in (4, 10, 16):
+                stroke((2.5, y), (4, y + 1.5), (7, y - 1.5))
+                stroke((10.5, y), (17.5, y))
+        elif i == 2:  # Crate
+            stroke((2.5, 6), (10, 2), (17.5, 6), (17.5, 14), (10, 18), (2.5, 14), (2.5, 6))
+            stroke((2.5, 6), (10, 10), (17.5, 6))
+            stroke((10, 10), (10, 18))
+            stroke((6.2, 4), (13.8, 8), weight=1.4)
+        elif i == 3:  # Branching paths
+            stroke((3, 15), (7, 15), (12, 5), (17, 5))
+            stroke((3, 5), (7, 5), (8, 7))
+            stroke((11, 13), (12, 15), (17, 15))
+            for y in (5, 15):
+                stroke((14.5, y - 2.5), (17, y), (14.5, y + 2.5))
+        elif i == 4:  # Envelope
+            frame(1.5, 3.5, 18.5, 16.5, 1.8)
+            stroke((2.5, 5), (10, 11), (17.5, 5))
+        elif i == 5:  # Anvil
+            stroke((2, 5), (7, 5), (7, 3), (18, 3), (18, 8), (14, 9), (13, 13),
+                   (16, 15), (16, 17), (5, 17), (5, 15), (8, 13), (7, 10), (4, 9), (2, 5))
+            stroke((8, 7), (17, 7), weight=1.3)
+        elif i == 6:  # Shield
+            stroke((10, 2), (17, 4.5), (16, 12), (14, 15), (10, 18), (6, 15),
+                   (4, 12), (3, 4.5), (10, 2))
+            stroke((7, 9.5), (9, 11.5), (13, 7.5))
+        elif i == 7:  # Settings
+            for x, y in ((7, 4), (13, 10), (7, 16)):
+                stroke((2.5, y), (x - 2.1, y))
+                stroke((x + 2.1, y), (17.5, y))
+                frame(x - 2.5, y - 2.5, x + 2.5, y + 2.5, 2.5)
+        elif i == 8:  # Item tag
+            stroke((2.5, 3), (10.5, 3), (18, 10.5), (10.5, 18), (2.5, 10), (2.5, 3))
+            frame(5.5, 5.8, 9, 9.3, 1.75)
+        elif i == 9:  # Faceted gem
+            stroke((2, 7), (6, 3), (14, 3), (18, 7), (10, 17.5), (2, 7), (18, 7))
+            stroke((10, 17), (7, 7), (10, 3), (13, 7), (10, 17), weight=1.3)
+        elif i == 10:  # Archive
+            frame(1.5, 2.5, 18.5, 7.6)
+            stroke((3.5, 7), (3.5, 17), (16.5, 17), (16.5, 7))
+            stroke((8, 10.5), (12, 10.5))
+        elif i == 11:  # All characters
+            frame(4, 2.5, 11, 9.5, 3.5)
+            stroke((2, 17), (2, 15), (3, 13), (5, 12), (10, 12), (12, 13), (13, 15), (13, 17))
+            stroke((13.5, 3.5), (15.5, 5), (15.5, 8), (13.5, 9.5))
+            stroke((14.5, 12), (17, 13.5), (18, 15.5), (18, 17))
+        elif i == 12:  # Current character
+            frame(6, 2, 14, 10, 4)
+            stroke((3, 17.5), (3, 16), (4.5, 13.5), (7, 12.5), (13, 12.5), (15.5, 13.5),
+                   (17, 16), (17, 17.5))
+        elif i == 13:
+            stroke((4, 13), (10, 7), (16, 13), weight=2.2)
+        elif i == 14:
+            stroke((4, 7), (10, 13), (16, 7), weight=2.2)
+        else:  # Requires review
+            stroke((2, 16.5), (10, 2.5), (18, 16.5), (2, 16.5))
+            stroke((10, 8), (10, 10.5))
+            stroke((10, 13.5), (10, 13.5))
+        sheet.paste(tile, ((i % 4) * size, (i // 4) * size))
+    sheet.resize((128, 128), Image.Resampling.LANCZOS).save(media / "Navigation.tga", compression=None)
+
+
 if __name__ == "__main__":
     media = ROOT / "Media"
     media.mkdir(exist_ok=True)
     color_masks(media)
+    navigation(media)
     for name in ("Lock", "Junk", "Mail", "Disenchant", "Auction", "Bank"):
         icon(name).save(media / f"{name}.tga", compression=None)
         for theme in ("Heraldry", "Runic", "Workshop", "Ledger", "Nautical", "Postage", "Letters"):

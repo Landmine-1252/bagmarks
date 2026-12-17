@@ -38,13 +38,19 @@ function Bags:Read(button, forDisplay)
 end
 
 function Bags:ReadView(button, shown, forDisplay)
+    if shown.baganator then A.Baganator:Sync(button) end
     if not shown.itemID or (not A.API:IsCarriedBag(shown.bag) and not A.bankOpen) then return end
     -- A recycled button may have been reassigned before its next repaint.
     local bag, slot = self:Location(button)
     if not A.Safe(bag) or not A.Safe(slot) then return end
     if (button.GetBagID or button.GetBankTabID) and (bag ~= shown.bag or slot ~= shown.slot) then return end
     local item = A.API:Read(shown.bag, shown.slot, forDisplay)
-    if item and item.itemID == shown.itemID and (not shown.link or item.link == shown.link) then return item end
+    if not item or item.itemID ~= shown.itemID or (shown.link and item.link ~= shown.link)
+        or (shown.guid and item.guid ~= shown.guid) then return end
+    if shown.displayCount then
+        shown.total = shown.displayCount > item.count and shown.displayCount or nil
+    end
+    return item
 end
 
 -- A combined row describes the bags only when its count matches the stacks.
@@ -349,9 +355,9 @@ function Bags:Update(button)
         self:Layout(button, overlay)
     end
     overlay.iconTheme = theme
+    local item = self:Read(button, inCombat)
     local bag, slot = self:Coordinates(button)
     overlay.bag, overlay.slot, overlay.seenVisible = bag, slot, true
-    local item = self:Read(button, inCombat)
     if shown and not item then
         overlay.icon:Hide(); overlay:Hide()
         if shown.widget then A.Baganator:Repaint(button) end
@@ -422,9 +428,13 @@ function Bags:Discover()
     if panel and panel:IsShown() and panel.EnumerateValidItems then
         for button in panel:EnumerateValidItems() do self:Attach(button) end
     end
-    -- Replacement bag buttons first painted during combat.
+    -- Also discover buttons first painted during combat or first occupied
+    -- when Baganator reuses an empty category button during a sort.
     for button, shown in pairs(self.views) do
-        if shown.itemID and button:IsVisible() then self:Attach(button) end
+        if button:IsVisible() then
+            if shown.baganator and not shown.itemID and not self.overlays[button] then A.Baganator:Sync(button) end
+            if shown.itemID then self:Attach(button) end
+        end
     end
 end
 
@@ -454,31 +464,38 @@ function Bags:Tooltip(tooltip, data)
     -- for normal gameplay; transfer/targeting contexts still hold Locked GUIDs.
     if state == "locked" and A.Protection.held[item.guid] and not self:RiskyContext() then A.Protection:SyncHolds() end
     if not A.db.tooltips then return end
+    local keep = A.Stock:Target(item.itemID)
+    if keep > 0 then tooltip:AddLine("BagMarks keeps " .. keep .. " in your bags.", 1, .82, .3) end
     if shown and shown.total then
         local hasLocked, count, mixed, review
         state, hasLocked, count, mixed, review = self:GroupState(owner, item)
-        local label = A.IsMailMark(state) and A.MailRoutes:Tooltip(item.itemID, state, item.link) or A.states[state]
+        local label = A.IsMailMark(state) and A.MailRoutes:Tooltip(item.itemID, state, item.link, item.guid) or A.states[state]
         tooltip:AddLine("BagMarks: " .. (mixed and "Mixed marks" or label or "Normal")
             .. " (" .. count .. " stacks)", 1, .82, .3)
         tooltip:AddLine("Use your marking shortcut to choose stacks.", 1, 1, 1, true)
         if hasLocked then tooltip:AddLine("Includes a Locked stack. Clear its mark before transferring it.", 1, .72, .3, true) end
-        if review then tooltip:AddLine("A stack here changed. Choose Keep mark in its menu to allow BagMarks helpers.", 1, .72, .3, true) end
+        if review then tooltip:AddLine("A stack here changed. Open its menu to review the mark.", 1, .72, .3, true) end
         return
     end
     if state then
         local color = A.Themes[A.db.theme][state]
-        local label = A.IsMailMark(state) and A.MailRoutes:Tooltip(item.itemID, state, item.link) or A.states[state]
+        local label = A.IsMailMark(state) and A.MailRoutes:Tooltip(item.itemID, state, item.link, item.guid) or A.states[state]
         tooltip:AddLine("BagMarks: " .. label, color[1], color[2], color[3])
         if state == "locked" then
             tooltip:AddLine("Use and equip normally. Clear this mark to sell, mail, trade, or delete.", 1, .82, .5, true)
         elseif state == "junk" and not A.char.review[item.guid] then
-            local detail = A.db.autoSellJunk and "Sells automatically at a merchant when eligible." or "Review at a merchant with Sell Marked Junk."
+            local detail = A.db.autoSellJunk and "Sells automatically at a merchant when eligible." or "Use /bm sell at a merchant to review this stack."
+            if A.db.autoSellJunk and not A.InCombat() then
+                local price = A.API:SellPrice(item)
+                local guard = price and A.Insights:SaleHold(item, price)
+                if guard then detail = "Manual review required for " .. A.Operations.holdReasons[guard] .. ". Use /bm sell." end
+            end
             tooltip:AddLine(detail, 1, .82, .5, true)
         end
     end
     if A.char.review[item.guid] and (state or not A.char.marks[item.guid]) then
-        tooltip:AddLine(state and "Stack changed. Choose Keep mark in its menu to allow BagMarks helpers."
-            or "Stack changed. Reapply a mark to allow BagMarks helpers.", 1, .72, .3, true)
+        tooltip:AddLine(state and ("Stack changed. Choose Keep " .. A.states[state] .. " mark or pick a new mark.")
+            or "Stack changed. Open its menu to review it.", 1, .72, .3, true)
     end
 end
 
@@ -487,6 +504,7 @@ function Bags:InstallHooks()
     A.Ellesmere:Install()
     A.Baganator:Install()
     A.Bagnon:Install()
+    A.BetterBags:Install()
     local function hook(key, object, method, callback)
         -- Loading another addon can retry installation. Register each post-hook
         -- once so repeated load events do not multiply updates or change handlers.

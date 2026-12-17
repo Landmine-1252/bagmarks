@@ -57,6 +57,20 @@ return function(M, A, test, eq, mark)
         M.tick(0)
     end)
 
+    test("the default combat shortcut opens the menu only on Shift + Right Click", function()
+        local _, button = slot(nil)
+        M.shift, M.mouseFoci = true, { button }
+        combat()
+        local input = A.Bags.combatInput
+        eq(input, A.Bags.combatInputs.RightButton)
+        eq(input.owner, button)
+        input:Fire("OnClick", "LeftButton"); eq(M.menu, nil)
+        input:Fire("OnClick", "RightButton"); eq(M.menu.owner, button)
+        M.ctrl = true; A.eventFrame:Fire("OnEvent", "MODIFIER_STATE_CHANGED")
+        eq(A.Bags.combatInput, nil)
+        leaveCombat()
+    end)
+
     test("Shift + Left Click cycles a combat stack and passes other buttons and chords to the game", function()
         local _, button = slot(nil)
         M.bags[0][1].count = 5

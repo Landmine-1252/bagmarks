@@ -4,6 +4,15 @@ local _, A = ...
 local Ellesmere = {}
 A.Ellesmere = Ellesmere
 
+-- Ellesmere reparents Blizzard's bank to a hidden frame. Its own bank
+-- stays visible over an offline character too, but fades the live slots
+-- to zero alpha. Check both on every transfer, including after a tab change.
+function Ellesmere:BankWindow()
+    local view = _G.EUI_BankFrame
+    if not view or not A.API:WindowVisible(view) then return end
+    if A.API:WindowVisible(view._scrollFrame) then return view end
+end
+
 -- EUI_Bags.RegisterItemOverlayIcon is Ellesmere's public integration point.
 -- Its render data is temporary (the bank reuses one table), so keep only our
 -- own copy of primitive slot metadata. Never write state or scripts onto EUI.

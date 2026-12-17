@@ -25,7 +25,7 @@ return function(M, A, test, eq, mark)
         event("MAIL_SHOW"); SendMailFrame:Show(); M.tick(1)
         if name then
             SendMailNameEditBox:SetText(name); SendMailNameEditBox:Fire("OnTextChanged", true)
-            A.Operations.mailButton:Fire("OnClick"); M.tick(1)
+            M.attachMarked(); M.tick(1)
         end
         assert(M.attachments[1])
     end
@@ -164,7 +164,8 @@ return function(M, A, test, eq, mark)
         eq(settings.suggestionButton:IsEnabled(), true)
         cloth("Item-Protected", 1, "locked")
         A.UI:ItemMenu(M.button(0, 1), A.API:Read(0, 1))
-        eq(#M.menu.children, 1); eq(M.menu.children[1].text, "Item rule...")
+        eq(#M.menu.children, 2); eq(M.menu.children[1].text, "Item rule...")
+        eq(M.menu.children[2].text, "Keep quantity...")
     end)
 
     test("suggestions can be dismissed, disabled or reset without changing marks or rules", function()

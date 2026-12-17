@@ -2,7 +2,7 @@
 -- any bag window, and native marks and clicks in Baganator and Bagnon.
 return function(M, A, test, eq, mark)
     local function modifiers(on)
-        M.ctrl, M.shift = on, on
+        M.shift = on
         A.eventFrame:Fire("OnEvent", "MODIFIER_STATE_CHANGED")
     end
 
@@ -89,6 +89,122 @@ return function(M, A, test, eq, mark)
         -- Turning BagMarks off clears its marks there.
         A.SetOption("enabled", false); M.tick(0); eq(api.refreshes, 3)
         M.baganatorPaint(marked); eq(widget:IsShown(), false); eq(widget.mark:IsShown(), false)
+    end)
+
+    test("Baganator shows a bottom-right lock while Forever Leveling BiS wins top right", function()
+        local api = M.baganator(); A.Bags:InstallHooks()
+        local upgrade = true
+        api.RegisterCornerWidget("Forever Leveling BiS", "forever_leveling_bis",
+            function() return upgrade end, function(button) return CreateFrame("Frame", nil, button) end,
+            { corner = "top_right", priority = 1 })
+        A.SetOption("iconPosition", "BOTTOMRIGHT")
+        mark("Item-Trinket", 0, 1, "locked")
+        local button = M.baganatorButton(0, 1)
+        button.SetItemDetails = M.baganatorWidgets
+        M.baganatorPaint(button)
+        local arrow = button.cornerPlugins.forever_leveling_bis
+        eq(arrow:IsVisible(), true)
+        local overlay = assert(A.Bags.overlays[button], "upgrade arrow skipped the BagMarks callback")
+        local icon = overlay.icon
+        eq(icon:IsVisible(), true); eq(icon.point[1], "BOTTOMRIGHT")
+        assert(icon.texture:find("Lock.tga", 1, true))
+        A.SetOption("overlays", false); eq(icon:IsVisible(), false)
+        A.SetOption("overlays", true); eq(icon:IsVisible(), true)
+        api.corners.top_right = { "bagmarks", "forever_leveling_bis" }
+        M.baganatorPaint(button)
+        eq(arrow:IsVisible(), true); eq(icon:IsVisible(), true)
+        upgrade = false; M.baganatorPaint(button)
+        eq(arrow:IsVisible(), false); eq(icon:IsVisible(), true)
+        eq(button.cornerPlugins.bagmarks:IsShown(), false)
+        upgrade = true
+        api.corners.top_right = { "forever_leveling_bis", "bagmarks" }
+        M.item("Item-Replacement", 0, 1)
+        M.baganatorPaint(button)
+        eq(arrow:IsVisible(), true); eq(icon:IsVisible(), false)
+        mark("Item-Another", 0, 1, "locked")
+        M.baganatorPaint(button); eq(icon:IsVisible(), true)
+        api.corners.top_right = { "forever_leveling_bis" }
+        M.baganatorPaint(button); eq(icon:IsVisible(), false)
+    end)
+
+    test("a Baganator category sort keeps the right lock when an arrow wins the widget callback", function()
+        local api = M.baganator(); A.Bags:InstallHooks()
+        api.RegisterCornerWidget("Upgrade", "upgrade", function() return true end,
+            function(button) return CreateFrame("Frame", nil, button) end, { corner = "top_right", priority = 1 })
+        local locked = mark("Item-Locked", 0, 1, "locked")
+        local plain = M.item("Item-Twin", 0, 2)
+        local slot = M.baganatorButton(0, 1)
+        slot.SetItemDetails = M.baganatorWidgets
+        M.baganatorPaint(slot)
+        local icon = A.Bags.overlays[slot].icon
+        eq(icon:IsVisible(), true)
+        -- Category rows can be moved by changing the slot and BGR without SetItemDetails.
+        M.bags[0][1], M.bags[0][2] = plain, locked
+        local function reuse(index, item)
+            slot:SetID(index)
+            slot.BGR = { itemID = item.itemID, itemLink = item.link, itemCount = item.count, guid = item.guid }
+            M.baganatorWidgets(slot, slot.BGR)
+            A.eventFrame:Fire("OnEvent", "BAG_UPDATE_DELAYED"); M.tick(0)
+        end
+        reuse(2, locked)
+        eq(icon:IsVisible(), true); eq(A.Bags:Read(slot).guid, locked.guid)
+        reuse(1, plain)
+        eq(icon:IsVisible(), false); eq(A.Bags:Read(slot).guid, plain.guid)
+        reuse(1, locked)
+        eq(icon:IsVisible(), false); eq(A.Bags:Read(slot), nil)
+        reuse(2, locked)
+        eq(icon:IsVisible(), true)
+        slot.BGR.guid = M.secret
+        A.Refresh(); eq(icon:IsVisible(), false); eq(A.Bags:Read(slot), nil)
+        reuse(2, locked)
+        eq(icon:IsVisible(), true)
+        api.corners.top_right = { "upgrade" }
+        A.Refresh(); eq(icon:IsVisible(), false)
+    end)
+
+    test("an empty Baganator button reused by a sort can show its first mark", function()
+        M.baganator(); A.Bags:InstallHooks()
+        local slot = M.baganatorButton(0, 1)
+        slot.SetItemDetails = M.baganatorWidgets
+        M.baganatorPaint(slot)
+        local locked = mark("Item-First", 0, 1, "locked")
+        slot.BGR = { itemID = locked.itemID, itemCount = 1, guid = locked.guid }
+        A.eventFrame:Fire("OnEvent", "BAG_UPDATE_DELAYED"); M.tick(0)
+        local overlay = assert(A.Bags.overlays[slot], "no overlay on the newly occupied slot")
+        eq(overlay.icon:IsVisible(), true); eq(A.Bags:Read(slot).guid, locked.guid)
+        slot.BGR = {}; A.Refresh()
+        eq(overlay.icon:IsVisible(), false); eq(A.Bags:Read(slot), nil)
+    end)
+
+    test("Baganator moves an open inventory mark to Bottom right and keeps it after reload", function()
+        local api = M.baganator(); A.Bags:InstallHooks()
+        mark("Item-Position", 0, 1, "locked")
+        local button = M.baganatorButton(0, 1)
+        M.baganatorPaint(button)
+        local widget = button.cornerPlugins.bagmarks
+        eq(widget.mark.point[1], "TOPRIGHT")
+        A.Settings:OpenPage("Appearance")
+        A.Settings.positionChoice:Fire("OnClick")
+        for _, choice in ipairs(M.menu.choices) do
+            if choice.text == "Bottom right" then choice.callback() end
+        end
+        eq(BagMarksDB.iconPosition, "BOTTOMRIGHT")
+        M.tick(0); eq(api.refreshes, 1, "position change should request a repaint")
+        local function checkBottomRight(slot, inset)
+            M.baganatorPaint(slot)
+            local plugin = slot.cornerPlugins.bagmarks
+            eq(plugin.point[1], "TOPRIGHT") -- Baganator still owns the widget slot.
+            local point, host, edge, x, y = plugin.mark:GetPoint()
+            eq(plugin.mark:IsVisible(), true)
+            eq(point, "BOTTOMRIGHT"); eq(host, slot); eq(edge, "BOTTOMRIGHT")
+            eq(x, -inset); eq(y, inset)
+        end
+        checkBottomRight(button, 3)
+        A.Store:Initialize()
+        local rebuilt = M.baganatorButton(0, 1)
+        checkBottomRight(rebuilt, 3)
+        A.SetOption("iconSize", "medium"); M.tick(0)
+        checkBottomRight(rebuilt, 1)
     end)
 
     test("Baganator's live buttons take marking clicks and cached ones show nothing", function()

@@ -64,6 +64,13 @@ local function captureSubmission()
             if job and job.kind == "mail" and job.attachment == slot then marked = job.pending or marked end
             local bagGUID = marked and marked.itemID == id and marked.count == count and marked.guid
             local item = { id = id, count = count, name = name, guid = guid or bagGUID }
+            -- Send can beat the final poll. Only a live GUID match can
+            -- complete a routed batch early, never a partial or one-time draft.
+            if guid and guid == bagGUID and job and job.kind == "mail" and job.pending == marked
+                and job.attachment == slot and not marked.oneOff
+                and (job.index == #job.entries or job.completed + 1 == ATTACHMENTS_MAX_SEND) then
+                sent.lastConfirmed = true
+            end
             -- Only learn from our own attachments. Preserve a qualified
             -- destination when the draft displays its shortened name.
             if bagGUID and bagGUID == item.guid and marked.state == "mail" then
@@ -141,7 +148,7 @@ local function reconcileSentSlots(sent)
         and copper ~= unreadable and (copper == nil or copper == 0 or copper == sent.copper) then
         sent.clearRequested = true
         pcall(ClearSendMail)
-    elseif exactSlot and type(ClickSendMailItemButton) == "function" and not GetCursorInfo() then
+    elseif exactSlot and type(ClickSendMailItemButton) == "function" and not A.API:CursorBusy() then
         sent.slots[exactSlot].removalRequested = true
         Mail.removingSentSlot = true
         pcall(ClickSendMailItemButton, exactSlot, true)
@@ -186,6 +193,10 @@ local function hasDestinations()
         if A.IsFeatureEnabled(state) and routes[route] then return true end
     end
     if A.IsFeatureEnabled("mail") then
+        if A.char.routeProfessions or A.char.supplyStock then return true end
+        if next(A.db.targets) then
+            for _, mark in pairs(A.char.marks) do if mark.supply then return true end end
+        end
         if A.char.recipient ~= "" or A.Rules:HasRecipients() then return true end
         for key in pairs(routes) do if key ~= "disenchanter" and key ~= "auctioneer" then return true end end
     end
@@ -196,27 +207,62 @@ function Mail:NeedsSetup()
     return fieldText(SendMailNameEditBox) == "" and not hasDestinations()
 end
 
+local function matchesSlot(entry, id, guid, count)
+    return entry and entry.guid == guid and entry.itemID == id and entry.count == count
+end
+
+-- Stop can beat the next poll. Remember the last pickup only if the
+-- attachment itself confirms the exact stack that left the cursor.
+function Mail:RememberStoppedAttachment(job)
+    local slot = job.attachment
+    if not slot or not job.pending or not A.API:ComposeOpen() or self:SendPending() then return end
+    if matchesSlot(job.pending, readAttachment(slot)) then
+        self.attached = self.attached or {}
+        self.attached[slot] = job.pending
+    end
+end
+
+-- A one-time destination normally requires an empty draft. An explicit
+-- retry can continue it if every occupied slot still belongs to that batch.
+local function sameOneTimeDraft(recipient)
+    if not Mail.attached or not A.MailRoutes:SameRecipient(recipient, Mail.batchRecipient) then return false end
+    local found = false
+    for slot = 1, ATTACHMENTS_MAX_SEND do
+        local id, guid, count = readAttachment(slot)
+        if id then
+            local entry = Mail.attached[slot]
+            if not matchesSlot(entry, id, guid, count) or not entry.oneOff
+                or not A.MailRoutes:SameRecipient(recipient, entry.to) then return false end
+            found = true
+        end
+    end
+    return found
+end
+
 function Mail:PlanDraft(manual)
     if not self:Available() or self:SendPending() or A.Settings:EditingMailRoute() or self.reply or SendMailFrame.sendMode == "reply" then return end
     local edit = SendMailNameEditBox
     local current = fieldText(edit)
     if not current or (current == "" and not hasDestinations()) then return end
-    local replaceIdle = self.idleRecipient and current == self.idleRecipient and not hasAttachments()
+    local occupied = hasAttachments()
+    local replaceIdle = self.idleRecipient and current == self.idleRecipient and not occupied
         and A.db.autoFillRecipient
     if current:find("%S") and not replaceIdle then
         -- A player may change To with the previous batch still in the envelope.
-        if self.batchRecipient and hasAttachments() then
+        local typed = self.typedRecipient == current
+        if self.batchRecipient and occupied then
             if not self:AddressMatches(self.batchRecipient) then return end
             current = self.batchRecipient
         end
         self.recipientHandled = true
         local oneTime
-        if manual and self.typedRecipient == current and A.IsFeatureEnabled("mail") and not hasAttachments() then
+        if manual and typed and A.IsFeatureEnabled("mail") then
             oneTime = A.MailRoutes:OneTimeRecipient(current)
+            if occupied and oneTime and not sameOneTimeDraft(oneTime) then oneTime = nil end
         end
         return A.Operations:CollectMail(current, oneTime)
     end
-    if (self.recipientHandled and not replaceIdle) or not A.db.autoFillRecipient or hasAttachments() then return end
+    if (self.recipientHandled and not replaceIdle) or not A.db.autoFillRecipient or occupied then return end
     local entries, recipient = A.Operations:CollectMail()
     if not recipient and A.IsFeatureEnabled("mail") then recipient = A.MailRoutes:Fallback() end
     if recipient then
@@ -293,7 +339,6 @@ function Mail:QueueDraftUpdate(opening)
             self.manualDraft = sent.edited
             repaintAfterSend(request, sent)
             self.pending = nil
-            A.Operations:RefreshButtons()
         end
         if self.reply then return end
         fillSubject()
@@ -313,6 +358,17 @@ function Mail:QueueDraftUpdate(opening)
             return
         end
         if request.attach and not self.attachAttempted and A.db.autoAttachMail then
+            -- Let a pickup finish without stealing the cursor or adding
+            -- anything to a letter the player filled during the wait.
+            if request.cursorDeadline and hasAttachments() then return end
+            if A.API:CursorBusy() then
+                request.cursorDeadline = request.cursorDeadline or GetTime() + 2
+                if GetTime() < request.cursorDeadline then
+                    self.pending = request
+                    C_Timer.After(.15, update)
+                end
+                return
+            end
             A.Operations:AttachMail(true)
         elseif not self.recipientHandled and A.db.autoFillRecipient then
             self:PlanDraft()
@@ -379,6 +435,7 @@ function Mail:Sent()
         self.subjectEdited = sent.editedSubject ~= nil
         self.sentGUIDs = self.sentGUIDs or {}
         for _, item in pairs(sent.slots) do
+            A.Stock:Sent(item.recipient or sent.to, item.id, item.count)
             if item.guid then
                 self.sentGUIDs[item.guid] = true
                 if item.entry then A.Suggestions:Record(sent, item.entry, item.recipient) end
@@ -452,9 +509,9 @@ function Mail:InstallHooks()
             self.submission = self.submission or captureSubmission()
             self.sending = true
             if SendMailMailButton then SendMailMailButton:SetEnabled(false) end
-            self.continueAfterSend = self.batchComplete and self:AddressMatches(self.batchRecipient) and not self.reply
+            local complete = self.batchComplete or (self.submission and self.submission.lastConfirmed)
+            self.continueAfterSend = complete and self:AddressMatches(self.batchRecipient) and not self.reply
             stopAttaching()
-            A.Operations:RefreshButtons()
         end)
     end
     -- Removing a stack from a prepared letter is an edit. Do not pick it up
@@ -488,12 +545,11 @@ function Mail:InstallHooks()
         self.typedRecipient = text
         -- Returning from Inbox leaves an abandoned reply's fields behind. A name
         -- the player types on the ordinary Send Mail tab starts a new letter, so
-        -- Attach Marked Items works again. Automation still waits for a new draft.
+        -- /bm attach works again. Automation still waits for a new draft.
         if SendMailFrame.sendMode ~= "reply" then self.reply = nil end
         self.recipientHandled, self.idleRecipient, self.batchComplete = true, nil, false
         if self.pending and self.pending.attach then self.attachAttempted = true end
         stopAttaching()
-        A.Operations:RefreshButtons()
     end
     SendMailNameEditBox:HookScript("OnTextChanged", function(edit, userInput)
         if userInput and self:Available() then recipientEdited(fieldText(edit)) end

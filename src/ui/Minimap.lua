@@ -56,6 +56,10 @@ function Mini:Tooltip(owner, draggable)
     GameTooltip:SetText("BagMarks " .. A.version)
     if A.IsEnabled() then
         if A.mode then GameTooltip:AddLine("Marking mode is on", unpack(A.UI.colors.accent)) end
+        local count = #A.Suggestions:List()
+        if count > 0 then
+            GameTooltip:AddLine(count .. (count == 1 and " suggestion" or " suggestions") .. " ready in Review", unpack(A.UI.colors.accent))
+        end
         GameTooltip:AddLine(A.Interaction:Hint(), unpack(A.UI.colors.muted))
         GameTooltip:AddLine("Left click for settings. Right click to toggle marking mode.", 1, 1, 1, true)
     else

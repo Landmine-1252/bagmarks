@@ -52,10 +52,41 @@ end
 
 test("clean login, defaults and Blizzard settings registration", function()
     eq(A.version, C_AddOns.GetAddOnMetadata("BagMarks", "Version"))
-    eq(A.db.theme, "Colorful"); eq(A.db.modifier, "CTRL-SHIFT"); eq(A.Bindings:Text(), "Unbound")
-    eq(A.Interaction:Hint(), "Ctrl + Shift + Right Click: Open mark menu")
+    eq(A.db.theme, "Colorful"); eq(A.db.modifier, "SHIFT"); eq(A.Bindings:Text(), "Unbound")
+    eq(A.Interaction:Hint(), "Shift + Right Click: Open mark menu")
+    eq(A.db.autoSellJunk, true); eq(A.db.autoDepositBank, true)
+    eq(A.db.autoFillRecipient, true); eq(A.db.autoAttachMail, true)
+    eq(A.char.supplyStock, false); eq(A.char.routeProfessions, false)
+    eq(A.db.protectQuality, 3); eq(A.db.protectGold, 10); eq(A.db.protectBuyback, 30)
     eq(A.mode, false); eq(M.category.name, "BagMarks")
     eq(SLASH_BAGMARKS1, "/bagmarks"); eq(SLASH_BAGMARKS2, "/bm")
+end)
+
+test("opening each window processes only its matching marks on a fresh profile", function()
+    local function event(name) A.eventFrame:Fire("OnEvent", name) end
+    local keep = mark("Item-Keep", 0, 1, "locked")
+    local junk = mark("Item-Junk", 0, 2, "junk", { itemID = 101 })
+    local bank = mark("Item-Bank", 0, 3, "bank", { itemID = 102 })
+    local letter = mark("Item-Mail", 0, 4, "mail", { itemID = 103 })
+    A.char.recipient = "Bankalt-Realm"
+
+    MerchantFrame:Show(); event("MERCHANT_SHOW"); M.tick(1)
+    eq(#M.sold, 1); eq(M.sold[1], junk.guid); eq(A.Store:Get(junk.guid), nil)
+    eq(#M.deposited, 0); eq(next(M.attachments), nil)
+    MerchantFrame:Hide(); event("MERCHANT_CLOSED")
+
+    BankFrame:Show(); event("BANKFRAME_OPENED"); M.tick(1)
+    eq(#M.deposited, 1); eq(M.deposited[1], bank.guid); eq(A.Store:Get(bank.guid), nil)
+    eq(next(M.attachments), nil)
+    BankFrame:Hide(); event("BANKFRAME_CLOSED")
+
+    event("MAIL_SHOW"); M.tick(.5); eq(next(M.attachments), nil)
+    SendMailFrame:Show(); M.tick(1)
+    eq(SendMailNameEditBox:GetText(), "Bankalt"); eq(M.attachments[1], letter)
+    eq(M.attachments[2], nil); eq(A.Mail:SendPending(), false); eq(A.Store:Get(letter.guid), "mail")
+    eq(M.bags[0][1], keep); eq(A.Store:Get(keep.guid), "locked"); eq(#M.used, 0)
+    eq(A.Operations.sellButton, nil); eq(A.Operations.bankButton, nil); eq(A.Operations.mailButton, nil)
+    assert(not A.UI.confirm or not A.UI.confirm:IsShown())
 end)
 
 test("unrelated item metadata and bag layout events do not read closed bags", function()
@@ -105,7 +136,7 @@ test("an idle merchant does not repaint helpers until its tab changes", function
     A.eventFrame:Fire("OnUpdate", .3)
     A.Operations.RefreshButtons = refresh
     eq(calls, 1)
-    eq(A.Operations.sellButton:IsEnabled(), false)
+    eq(A.API:MerchantReady(), false)
 end)
 
 test("all marks are mutually exclusive and clearable", function()
@@ -408,7 +439,7 @@ test("Ellesmere painter discovers items outside Blizzard container pools", funct
     local nativeClick = button.scripts.OnClick
     eui.RunItemOverlays(button, { bag = 0, slot = 1, info = { itemID = item.itemID }, itemLink = item.link })
     eq(#M.containers, 0)
-    M.ctrl, M.shift = true, true; A.eventFrame:Fire("OnEvent", "MODIFIER_STATE_CHANGED")
+    M.shift = true; A.eventFrame:Fire("OnEvent", "MODIFIER_STATE_CHANGED")
     local overlay = assert(A.Bags.overlays[button], "Ellesmere item must get a marking overlay")
     assert(overlay:IsVisible()); eq(overlay:GetParent(), button._textOverlay)
     overlay:Fire("OnClick", "RightButton")
@@ -439,7 +470,7 @@ test("Ellesmere copies reused paint data and clears placeholder slots", function
     eq(A.Bags:Read(one).guid, "Item-A"); eq(A.Bags:Read(two).guid, "Item-B")
     data.bag, data.slot, data.info = 0, 0, nil
     eui.RunItemOverlays(one, data)
-    M.ctrl, M.shift = true, true; A.Bags:Refresh()
+    M.shift = true; A.Bags:Refresh()
     eq(A.Bags:Read(one), nil); eq(A.Bags.overlays[one]:IsShown(), false)
     eq(A.Bags:Read(two).guid, "Item-B"); assert(A.Bags.overlays[two].icon:IsShown())
 end)
@@ -540,7 +571,7 @@ test("Ellesmere grouped clicks choose a GUID even with cycle mode enabled", func
     M.item("Item-A", 0, 1, { count = 5 }); M.item("Item-B", 0, 2, { count = 7 })
     A.Store:RefreshInventory()
     local button = M.ellesmereButton(0, 1); paintEllesmere(button, 12)
-    A.SetOption("markingAction", "cycle"); M.ctrl, M.shift = true, true; A.Bags:Refresh()
+    A.SetOption("markingAction", "cycle"); M.shift = true; A.Bags:Refresh()
     local overlay = A.Bags.overlays[button]
     overlay:Fire("OnClick", "RightButton")
     eq(A.Store:Get("Item-A"), nil); eq(#M.menu.checks, 3)
@@ -566,7 +597,7 @@ test("Ellesmere grouped choices follow moved GUIDs and exclude variants and bank
     variant.link = "|Hitem:100:variant|h[Variant]|h"
     M.item("Item-Bank", 6, 1); A.bankOpen = true; A.Store:RefreshInventory()
     local button = M.ellesmereButton(0, 1); paintEllesmere(button, 2)
-    M.ctrl, M.shift = true, true; A.Bags:Refresh(); A.Bags.overlays[button]:Fire("OnClick", "RightButton")
+    M.shift = true; A.Bags:Refresh(); A.Bags.overlays[button]:Fire("OnClick", "RightButton")
     eq(#M.menu.checks, 3)
     M.menu.checks[2].callback()
     M.bags[0][3], M.bags[0][1] = one, nil
@@ -595,7 +626,7 @@ test("Ellesmere selected marks feed sale and mail helpers without Locked copies"
     for i = 1, 3 do M.item("Item-" .. i, 0, i) end
     A.Store:RefreshInventory()
     local button = M.ellesmereButton(0, 1); paintEllesmere(button, 3)
-    M.ctrl, M.shift = true, true; A.Bags:Refresh()
+    M.shift = true; A.Bags:Refresh()
     local overlay = A.Bags.overlays[button]
     overlay:Fire("OnClick", "RightButton")
     M.menu.checks[2].callback(); M.menuButton(M.menu, "Mark as Junk").callback()
@@ -603,7 +634,7 @@ test("Ellesmere selected marks feed sale and mail helpers without Locked copies"
     M.menu.checks[3].callback(); M.menuButton(M.menu, "Lock").callback()
     overlay:Fire("OnClick", "RightButton")
     M.menu.checks[3].callback(); M.menuButton(M.menu, "Mark for Mail").callback()
-    M.ctrl, M.shift = false, false; merchant(); A.Operations:PreviewJunk(); confirm(); M.tick(1)
+    M.shift = false; merchant(); A.Operations:PreviewJunk(); confirm(); M.tick(1)
     eq(#M.sold, 1); eq(M.sold[1], "Item-1")
     A.char.recipient = "Bankalt-Realm"
     A.merchantOpen = false; MerchantFrame:Hide(); mail(); A.Operations:AttachMail(); M.tick(1)
@@ -619,7 +650,7 @@ test("Ellesmere grouped menus scroll and unchanged discovery does not poll GUIDs
     local reads = M.reads
     for _ = 1, 20 do A.Bags:Discover() end
     eq(M.reads, reads)
-    M.ctrl, M.shift = true, true; A.Bags:Refresh(); A.Bags.overlays[button]:Fire("OnClick", "RightButton")
+    M.shift = true; A.Bags:Refresh(); A.Bags.overlays[button]:Fire("OnClick", "RightButton")
     local list = M.menuButton(M.menu, "Individual stacks (12)")
     eq(#list.checks, 12); assert(list.scrollHeight); eq(M.menu.scrollHeight, nil)
     M.menu.checks[1].callback()
@@ -633,7 +664,7 @@ test("an incomplete Ellesmere group waits for its missing stack before selecting
     M.item("Item-One", 0, 1)
     local second = M.item("Item-Two", 0, 2, { secretID = M.secret })
     local button = M.ellesmereButton(0, 1); paintEllesmere(button, 2)
-    M.ctrl, M.shift = true, true; A.Bags:Refresh()
+    M.shift = true; A.Bags:Refresh()
     local overlay = A.Bags.overlays[button]
     overlay:Fire("OnClick", "RightButton")
     eq(M.menu, nil); assert(M.messages[#M.messages]:find("still updating", 1, true))
@@ -673,7 +704,7 @@ for _, bagUI in ipairs({ "Blizzard", "Ellesmere" }) do
         else
             button = M.button(0, 2); A.Bags:Discover()
         end
-        M.ctrl, M.shift = true, true; A.Bags:Refresh()
+        M.shift = true; A.Bags:Refresh()
         local function open()
             A.Bags.overlays[button]:Fire("OnClick", "RightButton")
             return grouped and M.menu or M.menuButton(M.menu, "Choose stacks...")
@@ -731,15 +762,17 @@ test("modifier and mode capture only intended clicks, with immediate restoration
     local button = M.button(0, 1); A.Bags:Discover()
     local overlay = A.Bags.overlays[button]
     eq(overlay:IsShown(), false)
-    for _, keys in ipairs({ { true, false, false }, { false, true, false }, { false, false, true }, { true, true, true } }) do
+    for _, keys in ipairs({
+        { true, false, false }, { false, true, false }, { true, true, false },
+        { true, false, true }, { false, true, true }, { true, true, true },
+    }) do
         M.alt, M.ctrl, M.shift = unpack(keys)
         A.Bags:Refresh()
         eq(A.Interaction:Matches("RightButton"), false)
         eq(contains(overlay.passthrough, "RightButton"), true)
         overlay:Fire("OnClick", "RightButton"); eq(M.menu, nil)
     end
-    M.alt = false
-    M.ctrl, M.shift = true, true; A.Bags:Refresh()
+    M.alt, M.ctrl, M.shift = false, false, true; A.Bags:Refresh()
     eq(contains(overlay.passthrough, "LeftButton"), true); eq(contains(overlay.passthrough, "RightButton"), false)
     M.alt = true; A.Bags:Refresh(); eq(contains(overlay.passthrough, "RightButton"), true)
     M.alt, M.ctrl, M.shift = false, false, false; A.ToggleMode(); eq(contains(overlay.passthrough, "RightButton"), false)
@@ -748,9 +781,21 @@ test("modifier and mode capture only intended clicks, with immediate restoration
     eq(contains(overlay.passthrough, "RightButton"), false)
 end)
 
+test("the default shortcut leaves a restricted or unavailable cursor to the game", function()
+    M.shift = true
+    local original = GetCursorInfo
+    for _, readCursor in ipairs({ function() return M.secret end, function() error("cursor unavailable") end }) do
+        GetCursorInfo = readCursor
+        eq(A.Interaction:Matches("RightButton"), false)
+        eq(A.Hover:Available(), false)
+    end
+    GetCursorInfo = original
+    eq(A.Interaction:Matches("RightButton"), true)
+end)
+
 test("context selection follows GUID instead of a stale menu slot", function()
     local item = M.item("Item-A", 0, 1)
-    local button = M.button(0, 1); A.Bags:Discover(); M.ctrl, M.shift = true, true
+    local button = M.button(0, 1); A.Bags:Discover(); M.shift = true
     local overlay = A.Bags.overlays[button]
     A.Bags:Click(overlay, "RightButton")
     eq(M.menu.owner, button, "menu must survive release of the modifier")
@@ -954,12 +999,12 @@ test("disabled addon and reset preserve marks and existing bindings", function()
     A.db.modifier, A.db.mouseButton = "ALT", "MiddleButton"
     A.SetOption("enabled", false); eq(A.CanAct(), false)
     A.Slash("reset"); eq(A.db.theme, "Minimal"); eq(A.db.modifier, "ALT")
-    assert(A.UI.confirm.body:GetText():find("Default shortcut: Ctrl + Shift + Right Click", 1, true))
+    assert(A.UI.confirm.body:GetText():find("Default shortcut: Shift + Right Click", 1, true))
     assert(A.UI.confirm.body:GetText():find("Item rules keep their marks but are paused", 1, true))
     confirm()
     eq(A.db.rememberItemTypes, false)
     eq(A.db.theme, "Colorful"); eq(A.Store:Get("Item-A"), "locked"); eq(M.bindings.F8, A.Bindings.action)
-    eq(A.db.modifier, "CTRL-SHIFT"); eq(A.db.mouseButton, "RightButton")
+    eq(A.db.modifier, "SHIFT"); eq(A.db.mouseButton, "RightButton")
 end)
 
 test("idle visible-bag discovery avoids repeated GUID queries", function()
@@ -993,7 +1038,34 @@ test("new options persist and invalid input preferences recover safely", functio
     eq(A.db.autoFillRecipient, false)
     A.db.modifier, A.db.mouseButton, A.db.markingAction = "invalid", "invalid", "invalid"
     A.Store:Initialize()
-    eq(A.db.modifier, "CTRL-SHIFT"); eq(A.db.mouseButton, "RightButton"); eq(A.db.markingAction, "menu")
+    eq(A.db.modifier, "SHIFT"); eq(A.db.mouseButton, "RightButton"); eq(A.db.markingAction, "menu")
+end)
+
+test("upgrading keeps the old shortcut until the player restores just the mouse defaults", function()
+    BagMarksDB = { schema = A.schema, modifier = "CTRL-SHIFT", theme = "Minimal",
+        mailRoutes = { cloth = "Tailor-Realm" }, autoSellJunk = true }
+    A.Store:Initialize()
+    mark("Item-Keep", 0, 1, "locked")
+    M.bindings.F8 = A.Bindings.action
+    A.Settings:OpenPage("Marking")
+    eq(A.Settings.modifier:GetText(), "Ctrl + Shift")
+    M.shift = true
+    eq(A.Interaction:Matches("RightButton"), false)
+    M.ctrl = true
+    eq(A.Interaction:Matches("RightButton"), true)
+    A.SetOption("mouseButton", "Button4"); A.SetOption("markingAction", "cycle")
+    local reset = A.Settings.mouseDefaults
+    eq(reset:IsEnabled(), true)
+    reset:Fire("OnClick")
+    eq(reset:IsEnabled(), false)
+    eq(A.Settings.interactionHint:GetText(), "Shift + Right Click: Open mark menu")
+    M.ctrl = false
+    eq(A.Interaction:Matches("RightButton"), true)
+    eq(A.Interaction:Matches("LeftButton"), false)
+    A.Store:Initialize()
+    eq(A.db.modifier, "SHIFT"); eq(A.db.mouseButton, "RightButton"); eq(A.db.markingAction, "menu")
+    eq(A.db.theme, "Minimal"); eq(A.db.autoSellJunk, true); eq(A.db.mailRoutes.cloth, "Tailor-Realm")
+    eq(A.Store:Get("Item-Keep"), "locked"); eq(M.bindings.F8, A.Bindings.action)
 end)
 
 test("a saved Alt shortcut works after a reload", function()
@@ -1053,7 +1125,7 @@ test("cycling locks first and rotates the selected instance through all marks", 
     M.item("Item-B", 0, 2)
     local button = M.button(0, 1)
     A.SetOption("mouseButton", "Button4"); A.SetOption("markingAction", "cycle")
-    M.ctrl, M.shift = true, true; A.Bags:Refresh(); local overlay = A.Bags.overlays[button]
+    M.shift = true; A.Bags:Refresh(); local overlay = A.Bags.overlays[button]
     M.menu = nil
     for _, state in ipairs({ "locked", "junk", "mail", "disenchant", "auction", "bank", false }) do
         overlay:Fire("OnClick", "Button4")
@@ -1071,7 +1143,7 @@ test("cycling a changed stack opens a review menu without changing its state", f
     local other = M.item("Item-B", 0, 2, { count = 2 }); A.Store:RefreshInventory()
     M.bags[0][2] = nil; item.count = other.count + 5; A.Store:RefreshInventory(); eq(A.char.review["Item-A"], true)
     local button = M.button(0, 1)
-    A.SetOption("markingAction", "cycle"); M.ctrl, M.shift = true, true; A.Bags:Refresh()
+    A.SetOption("markingAction", "cycle"); M.shift = true; A.Bags:Refresh()
     A.Bags.overlays[button]:Fire("OnClick", "RightButton")
     eq(A.Store:Get("Item-A"), "locked"); eq(A.char.review["Item-A"], true)
     assert(M.menu); M.menu.choices[1].callback(); eq(A.char.review["Item-A"], nil)
@@ -1085,7 +1157,7 @@ test("custom marking buttons do not remove the Locked item guards", function()
     eq(contains(overlay.passthrough, "RightButton"), false)
     eq(contains(overlay.passthrough, "LeftButton"), false)
     overlay:Fire("OnClick", "RightButton"); eq(A.Store:Get("Item-A"), "locked")
-    M.ctrl, M.shift = true, true; A.Bags:Refresh()
+    M.shift = true; A.Bags:Refresh()
     eq(contains(overlay.passthrough, "RightButton"), false)
     overlay:Fire("OnClick", "MiddleButton"); eq(A.Store:Get("Item-A"), "junk")
 end)
@@ -1284,5 +1356,9 @@ dofile("tests/priority_rules.lua")(M, A, test, eq, mark)
 dofile("tests/profession_materials.lua")(M, A, test, eq, mark)
 dofile("tests/guild_bank.lua")(M, A, test, eq, mark)
 dofile("tests/bag_addons.lua")(M, A, test, eq, mark)
+dofile("tests/bag_windows.lua")(M, A, test, eq, mark)
+dofile("tests/stock.lua")(M, A, test, eq, mark)
+dofile("tests/insights.lua")(M, A, test, eq, mark)
+dofile("tests/inventory_ui.lua")(M, A, test, eq, mark)
 
 print(string.format("%d mocked tests passed under %s. No in-game or taint testing was performed.", passed, _VERSION))

@@ -181,7 +181,7 @@ return function(M, A, test, eq, mark)
         event("BAG_UPDATE_DELAYED"); openDraft()
         eq(A.Store:Get(linen.guid), nil); eq(A.Store:Get(moreCloth.guid), nil)
         eq(SendMailNameEditBox:GetText(), "Blacksmith"); eq(M.attachments[1], ore); eq(M.attachments[2], nil)
-        A.Operations.mailButton:Fire("OnClick"); M.tick(1)
+        M.attachMarked(); M.tick(1)
         eq(M.bags[0][1], linen); eq(M.bags[0][2], moreCloth); eq(M.attachments[2], nil)
 
         login(blacksmith, "Blacksmith")

@@ -80,6 +80,25 @@ function API:HasCarriedBag(bag)
     return type(id) == "number" and id > 0
 end
 
+function API:CompleteBags(scope)
+    for _, bag in ipairs(self:BagIDs(false)) do
+        if scope[bag] == false or (not scope[bag] and self:HasCarriedBag(bag)) then return false end
+    end
+    return true
+end
+
+-- Server timestamps survive reloads and character changes. Never treat a
+-- session-relative tick count as the age of another character's inventory.
+function API:Now()
+    local ok, stamp = pcall(GetServerTime)
+    if ok and A.Safe(stamp) and type(stamp) == "number" and stamp > 0 and stamp < math.huge then return stamp end
+end
+
+function API:CursorBusy()
+    local ok, kind = pcall(GetCursorInfo)
+    return not ok or not A.Safe(kind) or kind ~= nil
+end
+
 function API:Scan(includeBank, forMark)
     -- Only a complete bag can confirm that an unseen GUID has left. Keep
     -- readable items from a partially loaded bag available to callers.
@@ -219,6 +238,22 @@ function API:SellPrice(item)
     end
 end
 
+-- A missing coin texture must never prevent the inventory or a sale preview
+-- from rendering. All callers pass an already validated amount in copper.
+function API:CoinText(copper)
+    local formatCoins = C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString
+    if type(formatCoins) == "function" then
+        local ok, text = pcall(formatCoins, copper)
+        if ok and A.Safe(text) and type(text) == "string" and text ~= "" then return text end
+    end
+    local gold, silver, coins = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+    local parts = {}
+    if gold > 0 then parts[#parts + 1] = gold .. "g" end
+    if silver > 0 then parts[#parts + 1] = silver .. "s" end
+    if coins > 0 or #parts == 0 then parts[#parts + 1] = coins .. "c" end
+    return table.concat(parts, " ")
+end
+
 -- The most units one stack of this item holds, or nil while unknown.
 function API:MaxStack(item)
     if not C_Item then return end
@@ -251,28 +286,60 @@ function API:HasMailableBinding(item)
     return ok and accountOK and A.Safe(bound) and A.Safe(account) and bound == false and account == false
 end
 
-function API:MerchantReady()
+-- A replacement window can leave the original shown under a hidden parent.
+function API:WindowVisible(frame)
+    if not frame or not frame:IsVisible() then return false end
+    local alpha = (frame.GetEffectiveAlpha or frame.GetAlpha)(frame)
+    return A.Safe(alpha) and type(alpha) == "number" and alpha > 0
+end
+
+-- The vendor window the player sees, and its name. DaylightUI and BetterBags
+-- keep Blizzard's merchant window shown but out of sight behind their own
+-- vendor window, which is what Blizzard's bag code checks before a sale.
+-- Any other hidden merchant window is unknown, and BagMarks doesn't sell.
+function API:MerchantWindow()
+    if not MerchantFrame then return end
+    if self:WindowVisible(MerchantFrame) then return MerchantFrame, "Blizzard" end
+    if not MerchantFrame:IsShown() then return end
+    local view = A.DaylightUI:VendorWindow()
+    if view then return view, "DaylightUI" end
+    view = A.BetterBags:VendorWindow()
+    if view then return view, "BetterBags" end
+end
+
+function API:MerchantReady(holdingSplit)
     -- UseContainerItem sells only in the intended merchant context. The Buy
     -- tab and empty cursor prevent this queue from becoming a different action.
-    if not (A.CanAct() and A.merchantOpen and MerchantFrame and MerchantFrame:IsShown()
+    if not (A.CanAct() and A.merchantOpen and self:MerchantWindow()
         and MerchantFrame.selectedTab == 1) then return false end
     -- The second result marks a short-lived block: the player or another
     -- seller holding an item, or a spell waiting for its item target.
-    if GetCursorInfo() or (SpellIsTargeting and SpellIsTargeting()) then return false, true end
+    if (not holdingSplit and self:CursorBusy()) or (SpellIsTargeting and SpellIsTargeting()) then return false, true end
     return true
+end
+
+-- The live bank window the player sees, and its name. Bag addons that show
+-- their own bank hide Blizzard's under a hidden parent.
+function API:BankWindow()
+    if not A.bankOpen then return end
+    if self:WindowVisible(BankFrame) then return BankFrame, "Blizzard" end
+    for _, adapter in ipairs({ "Ellesmere", "Baganator", "Bagnon", "BetterBags", "DaylightUI" }) do
+        local view = A[adapter]:BankWindow()
+        if view then return view, adapter == "Ellesmere" and "EllesmereUI" or adapter end
+    end
 end
 
 -- With the bank open, UseContainerItem and a bank type deposit a carried stack
 -- there, as a right click does. Anywhere else it would use or equip the item,
 -- so every other interaction window must be closed.
-function API:BankReady()
-    if not (A.CanAct() and A.bankOpen and BankFrame and BankFrame:IsShown() and Enum and Enum.BankType
+function API:BankReady(holdingSplit)
+    if not (A.CanAct() and self:BankWindow() and Enum and Enum.BankType
         and C_Bank and type(C_Bank.CanUseBank) == "function") then return false end
     if A.merchantOpen or A.mailOpen or A.tradeOpen or A.auctionOpen then return false end
     local ok, usable = pcall(C_Bank.CanUseBank, Enum.BankType.Character)
     if not ok or not A.Safe(usable) or usable ~= true then return false end
     -- The second result marks a short-lived block, as for the merchant.
-    if GetCursorInfo() or (SpellIsTargeting and SpellIsTargeting()) then return false, true end
+    if (not holdingSplit and self:CursorBusy()) or (SpellIsTargeting and SpellIsTargeting()) then return false, true end
     return true
 end
 
@@ -301,8 +368,8 @@ function API:ComposeOpen()
         and self:MailInteractionActive() ~= false
 end
 
-function API:MailReady()
-    return self:ComposeOpen() and not GetCursorInfo() and type(GetSendMailItem) == "function"
+function API:MailReady(holdingSplit)
+    return self:ComposeOpen() and (holdingSplit or not self:CursorBusy()) and type(GetSendMailItem) == "function"
         and type(ClickSendMailItemButton) == "function"
         and type(HasSendMailItem) == "function" and type(ATTACHMENTS_MAX_SEND) == "number"
 end
@@ -312,5 +379,25 @@ function API:FreeAttachment()
     for i = 1, ATTACHMENTS_MAX_SEND do
         local occupied = HasSendMailItem(i)
         if A.Safe(occupied) and not occupied then return i end
+    end
+end
+
+-- Split only into an ordinary carried bag with a verified empty slot. A
+-- specialty bag can reject the item in spite of reporting free space.
+function API:SplitSlot(state)
+    if type(C_Container.SplitContainerItem) ~= "function" or type(C_Container.PickupContainerItem) ~= "function" then return end
+    for _, bag in ipairs(self:BagIDs(false)) do
+        local read, free, family = pcall(C_Container.GetContainerNumFreeSlots, bag)
+        if read and A.Safe(free) and A.Safe(family) and type(free) == "number" and free > 0
+            and (bag == Enum.BagIndex.Backpack or family == 0)
+            and (state ~= "junk" or self:BagAllowsJunkSale(bag)) then
+            local ok, size = pcall(C_Container.GetContainerNumSlots, bag)
+            if ok and A.Safe(size) and type(size) == "number" then
+                for slot = 1, size do
+                    local item, unreadable = self:Read(bag, slot)
+                    if not item and not unreadable then return bag, slot end
+                end
+            end
+        end
     end
 end

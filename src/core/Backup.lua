@@ -128,10 +128,15 @@ end
 function Backup:Export()
     if A.readOnly then return end
     local guid = A.Rules:PlayerGUID()
-    local data = { schema = A.schema, version = A.version, account = A.db }
+    local data = { schema = A.schema, version = A.version, account = {} }
+    -- Counts, professions and outstanding deliveries are live observations.
+    for key, value in pairs(A.db) do
+        if key ~= "roster" then data.account[key] = value end
+    end
     if guid then
         data.character = { guid = guid, recipient = A.char.recipient ~= "" and A.char.recipient or nil,
-            materialMarks = A.char.materialMarks, suggestRules = A.char.suggestRules }
+            materialMarks = A.char.materialMarks, suggestRules = A.char.suggestRules,
+            routeProfessions = A.char.routeProfessions, supplyStock = A.char.supplyStock, trackCleanup = A.char.trackCleanup }
     end
     return self.prefix .. self.format .. ":" .. self.Encode(data)
 end
@@ -159,6 +164,7 @@ function Backup:Read(text)
     end
     local character = type(data.character) == "table" and data.character or nil
     return { account = A.Store:ReadAccount(data.account), character = character,
+        hasTargets = type(data.account.targets) == "table", hasCrafters = type(data.account.crafters) == "table",
         version = type(data.version) == "string" and data.version:gsub("[%c|]", ""):sub(1, 20) or nil }
 end
 
@@ -196,6 +202,14 @@ function Backup:Describe(backup)
     local list = #parts > 1 and table.concat(parts, ", ", 1, #parts - 1) .. " and " .. parts[#parts] or parts[1]
     local text = "This backup" .. (backup.version and (" from BagMarks " .. backup.version) or "") .. " has " .. list .. "."
         .. "\n\nImporting replaces the settings, item rules and mail recipients of every character on this account."
+    if backup.hasTargets then
+        local targets = 0
+        for _, items in pairs(account.targets) do for _ in pairs(items) do targets = targets + 1 end end
+        text = text .. "\n\nThis replaces all stock targets with " .. count(targets, "target", "targets")
+            .. ". Bag counts and incoming deliveries are kept."
+    else text = text .. "\n\nYour existing stock targets are kept." end
+    if backup.hasCrafters then text = text .. " Preferred crafters are replaced." end
+    if account.autoSellJunk then text = text .. "\n\nAutomatic selling will be on." end
     local character = backup.character
     if character and guid and character.guid ~= guid then
         text = text .. " This character keeps its own default recipient, because the backup was made on another character."

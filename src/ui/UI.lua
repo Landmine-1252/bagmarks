@@ -4,9 +4,13 @@ local _, A = ...
 A.UI = {}
 local UI = A.UI
 local colors = {
-    window = { .095, .082, .065 }, rail = { .115, .098, .074 }, panel = { .14, .12, .09 },
-    field = { .07, .06, .05 }, edge = { .32, .28, .21 }, accent = { 1, .82, .35 },
-    text = { 1, 1, 1 }, muted = { .82, .79, .72 },
+    window = { .065, .084, .105 }, rail = { .047, .061, .078 }, panel = { .098, .125, .151 },
+    field = { .039, .053, .07 }, edge = { .235, .26, .281 }, accent = { 1, .806, .407 },
+    text = { .972, .96, .922 }, muted = { .723, .76, .793 }, bronze = { .59, .447, .235 },
+    brass = { .82, .632, .33 }, active = { .234, .182, .116 }, row = { .084, .108, .132 },
+    mint = { .42, .866, .733 }, sky = { .518, .8, 1 }, warning = { 1, .674, .405 },
+    button = { .147, .18, .215 }, buttonEdge = { .335, .373, .4 }, hover = { .201, .244, .276 },
+    primary = { .423, .167, .09 }, primaryHover = { .553, .224, .127 }, disabled = { .53, .57, .6 },
 }
 UI.colors = colors
 local white = "Interface\\Buttons\\WHITE8X8"
@@ -39,22 +43,103 @@ function UI.Label(parent, text, x, y, font)
     label:SetPoint("TOPLEFT", x, y)
     label:SetText(text)
     if font == "GameFontHighlightSmall" then label:SetTextColor(unpack(colors.muted)) end
+    if font == "GameFontNormal" or font == "GameFontNormalLarge" then label:SetTextColor(unpack(colors.accent)) end
     label:SetJustifyH("LEFT")
     return label
 end
 
+-- A single baseline with a hard right edge. The full value is also in the
+-- row tooltip, so long item, character and realm names never displace actions.
+function UI.Caption(parent, text, x, y, width, font, color, align)
+    local label = UI.Label(parent, text, x, y, font)
+    label:SetSize(width, font == "GameFontNormalLarge" and 23 or 17)
+    label:SetWordWrap(false)
+    label:SetJustifyH(align or "LEFT")
+    label:SetJustifyV("MIDDLE")
+    if color then label:SetTextColor(unpack(colors[color])) end
+    return label
+end
+
+function UI.Icon(parent, path, x, y, side)
+    local icon = parent:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(side, side)
+    icon:SetPoint("TOPLEFT", x, y)
+    icon:SetTexture(path)
+    icon:SetTexCoord(.075, .925, .075, .925)
+    return icon
+end
+
+-- The first eleven tiles follow the sidebar order in Settings.lua.
+local controls = { account = 12, character = 13, up = 14, down = 15, warning = 16 }
+function UI.Glyph(texture, name, color)
+    local index = (controls[name] or name) - 1
+    local u, v = index % 4 / 4, math.floor(index / 4) / 4
+    texture:SetTexture("Interface\\AddOns\\" .. A.name .. "\\Media\\Navigation.tga")
+    texture:SetTexCoord(u, u + .25, v, v + .25)
+    texture:SetVertexColor(unpack(colors[color or "muted"]))
+end
+
+-- Draw brass selection and a faint bevel over the stone surface, keeping
+-- the native game fonts. Avoid a locked hover highlight on selected buttons.
+local function paintButton(button)
+    local enabled, hover = button:IsEnabled(), button.over
+    local active = button.selected
+    local base, edge = "button", "buttonEdge"
+    local ink = "text"
+    if not enabled then base, edge, ink = "row", "edge", "disabled"
+    elseif button.down then base, edge, ink = "field", "brass", "accent"
+    elseif button.primary then base, edge, ink = hover and "primaryHover" or "primary", "brass", "accent"
+    elseif active then base, edge, ink = "active", "bronze", "accent"
+    elseif hover then base, edge = "hover", "brass" end
+    button:SetBackdropColor(unpack(colors[base]))
+    button:SetBackdropBorderColor(unpack(colors[edge]))
+    button:GetFontString():SetTextColor(unpack(colors[ink]))
+    button.bevel:SetShown(enabled and not button.down)
+end
+
+function UI.Primary(button)
+    button.primary = true
+    paintButton(button)
+    return button
+end
+
 function UI.Select(button, selected)
     button.selected = selected
-    if selected then button:LockHighlight() else button:UnlockHighlight() end
+    if button.bevel then paintButton(button)
+    elseif button.selection then button.selection:SetShown(selected)
+    elseif selected then button:LockHighlight() else button:UnlockHighlight() end
+    if button.navIcon then
+        button.navIcon:SetVertexColor(unpack(selected and colors.accent or colors.muted))
+        button:GetFontString():SetTextColor(unpack(selected and colors.accent or colors.text))
+    end
     if button.indicator then button.indicator:SetShown(selected) end
 end
 
 function UI.Button(parent, text, width, x, y, callback)
-    local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    button:SetSize(width, 24)
+    local button = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    button:SetSize(width, 26)
     button:SetPoint("TOPLEFT", x, y)
+    button:SetBackdrop(backdrop)
+    local label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    label:SetPoint("CENTER")
+    label:SetSize(width - 8, 18)
+    label:SetJustifyH("CENTER")
+    label:SetWordWrap(false)
+    button:SetFontString(label)
     button:SetText(text)
+    local bevel = button:CreateTexture(nil, "BORDER")
+    bevel:SetPoint("TOPLEFT", 1, -1)
+    bevel:SetPoint("BOTTOMRIGHT", -1, 1)
+    bevel:SetColorTexture(1, 1, 1, 1)
+    bevel:SetGradient("VERTICAL", CreateColor(0, 0, 0, .12), CreateColor(1, .925, .78, .065))
+    button.bevel = bevel
+    button:HookScript("OnEnter", function(self) self.over = true; paintButton(self) end)
+    button:HookScript("OnMouseDown", function(self) self.down = true; paintButton(self) end)
+    button:HookScript("OnMouseUp", function(self) self.down = nil; paintButton(self) end)
+    local function reset(self) self.over, self.down = nil, nil; paintButton(self) end
+    for _, event in ipairs({ "OnDisable", "OnEnable", "OnLeave", "OnHide" }) do button:HookScript(event, reset) end
     button:SetScript("OnClick", callback)
+    paintButton(button)
     return button
 end
 
@@ -79,6 +164,12 @@ function UI.Input(parent, x, y, width, hint)
     field:SetFontObject("ChatFontNormal")
     field:SetTextInsets(7, 7, 0, 0)
     field:SetAutoFocus(false)
+    field.Instructions:ClearAllPoints()
+    field.Instructions:SetPoint("LEFT", 7, 0)
+    field.Instructions:SetSize(width - 14, 18)
+    field.Instructions:SetWordWrap(false)
+    field.Instructions:SetJustifyH("LEFT")
+    field.Instructions:SetTextColor(unpack(colors.muted))
     field.Instructions:SetText(hint or "")
     -- The placeholder hides whenever the field has text, including text set by
     -- BagMarks. Callers must use HookScript for the scripts below: SetScript
@@ -99,22 +190,40 @@ function UI.MenuButton(parent, text, width, x, y, callback)
     local label = button:GetFontString()
     label:ClearAllPoints()
     label:SetPoint("LEFT", 10, 0)
+    label:SetSize(width - 29, 18)
+    label:SetJustifyH("LEFT")
     local caret = button:CreateTexture(nil, "ARTWORK")
-    caret:SetAtlas("auctionhouse-ui-dropdown-arrow-up")
-    caret:SetSize(12, 12)
-    caret:SetPoint("RIGHT", -8, 0)
-    caret:SetVertexColor(unpack(colors.muted))
+    caret:SetSize(15, 15)
+    caret:SetPoint("RIGHT", -7, 0)
+    UI.Glyph(caret, "down")
     return button
 end
 
+local function showTip(widget)
+    local title, body = widget.tipTitle, widget.tipBody
+    if type(title) == "function" then title = title(widget) end
+    if type(body) == "function" then body = body(widget) end
+    if not title or not body then return end
+    GameTooltip:SetOwner(widget, "ANCHOR_RIGHT")
+    GameTooltip:SetText(title)
+    GameTooltip:AddLine(body, .9, .9, .9, true)
+    GameTooltip:Show()
+end
+
 function UI.Tip(widget, title, body)
-    widget:HookScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(title)
-        GameTooltip:AddLine(type(body) == "function" and body() or body, .9, .9, .9, true)
-        GameTooltip:Show()
+    widget.tipTitle, widget.tipBody = title, body
+    widget:HookScript("OnEnter", showTip)
+    widget:HookScript("OnLeave", function(self)
+        if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
     end)
-    widget:HookScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+-- Wheel paging can replace the data under a stationary pointer without
+-- another OnEnter event. Refresh only our own currently visible tooltip.
+function UI.RefreshTip(widget)
+    if widget and GameTooltip:IsShown() and GameTooltip:GetOwner() == widget then
+        if widget:IsVisible() then showTip(widget) else GameTooltip:Hide() end
+    end
 end
 
 function UI.Window(name, title, width, height, parent, strata)
@@ -172,6 +281,7 @@ function UI:Confirm(title, text, acceptText, callback, cancelText, extra)
             if action then action() end
         end)
         f.cancel = self.Button(f, "Cancel", 160, 210, -298, function() f:Hide() end)
+        self.Primary(f.accept)
         f.extra = self.Button(f, "", 112, 139, -298, function()
             local action = f.extraCallback
             f:Hide()
@@ -196,6 +306,8 @@ function UI:Confirm(title, text, acceptText, callback, cancelText, extra)
     local width = extra and 112 or 160
     f.accept:SetWidth(width)
     f.cancel:SetWidth(width)
+    f.accept:GetFontString():SetWidth(width - 8)
+    f.cancel:GetFontString():SetWidth(width - 8)
     f.cancel:SetPoint("TOPLEFT", extra and 258 or 210, -298)
     f:Show()
     f:Raise()
@@ -214,9 +326,11 @@ local function ruleStatus(root, item)
     local rule, key = A.Rules:Find(item.itemID, item.link, "mark")
     if rule and A.db.rememberItemTypes and A.IsFeatureEnabled(rule.mark) then
         root:CreateTitle("New copies: " .. A.states[rule.mark] .. " (" .. A.Rules:Describe(key) .. ")")
-    elseif not rule and A.Store:MarksMaterials()
-        and A.MailRoutes:ShouldMarkMaterial(item.itemID, item.link) then
-        root:CreateTitle("New stacks are marked Mail by your material settings.")
+    elseif not rule and A.Store:MarksMaterials() then
+        local enabled, _, source = A.MailRoutes:ShouldMarkMaterial(item.itemID, item.link)
+        if source == "stock" then root:CreateTitle("New stacks can supply a stock target by Mail.")
+        elseif source == "craft" then root:CreateTitle("Profession routing marks new stacks for Mail.")
+        elseif enabled then root:CreateTitle("New stacks are marked Mail by your material settings.") end
     end
 end
 
@@ -235,15 +349,21 @@ local function itemRuleActions(root, item, grouped)
         local mark = not grouped and A.Store:Get(item.guid)
         A.Settings:OpenItemRoutes(item.itemID, mark or false)
     end)
+    if A.Rules:PlayerGUID() then
+        root:CreateButton("Keep quantity...", function()
+            if A.IsEnabled() then A.Settings:OpenTarget(item.itemID) end
+        end)
+    end
 end
 
 -- Apply a mark chosen from a menu, if the stack is still the one it showed.
-local function setFromMenu(item, state)
+local function setFromMenu(item, state, keep)
     if not A.IsEnabled() or (state and not A.IsFeatureEnabled(state)) then return end
     local current = A.API:Find(item.guid, true, true, item)
     local saved = A.char.marks[item.guid]
     if current and current.itemID == item.itemID and current.count == item.count and current.link == item.link
-        and (saved and saved.state) == item.state and A.char.review[item.guid] == item.review then A.Store:Set(current, state)
+        and saved == item.record and (saved and saved.state) == item.state and A.char.review[item.guid] == item.review then
+        A.Store:Set(current, state, keep)
     elseif current then A.Print("That stack changed. Reopen its menu to review it.")
     else A.Print("That item is no longer available. Open its menu again.") end
 end
@@ -256,8 +376,8 @@ local function changedChoices(root, item)
         root:CreateTitle("Stack changed. Reapply a mark to review.")
         return
     end
-    root:CreateTitle("Stack changed: another stack merged into it.")
-    root:CreateButton("Keep " .. A.states[state] .. " mark", function() setFromMenu(item, state) end)
+    root:CreateTitle("Stack changed. Review its mark.")
+    root:CreateButton("Keep " .. A.states[state] .. " mark", function() setFromMenu(item, state, true) end)
     local changed = A.Store:ChangedStacks()
     if #changed > 1 then
         root:CreateButton("Keep marks on all " .. #changed .. " changed stacks", function()
@@ -290,7 +410,7 @@ function UI:ItemChoices(root, item)
     for _, state in ipairs(A.markOrder) do
         if A.IsFeatureEnabled(state) and A.Store:CanMark(item, state) then addChoice(markActions[state], state) end
     end
-    addChoice("Clear Mark")
+    addChoice(row.review and not row.state and "Clear review and leave unmarked" or "Clear Mark")
 end
 
 local function stackLabel(row)

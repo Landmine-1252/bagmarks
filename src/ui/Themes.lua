@@ -10,9 +10,8 @@ A.iconPositionLabels = {}
 for _, option in ipairs(A.IconPositions) do A.iconPositionLabels[option[1]] = option[2] end
 
 -- Anchor a mark at the chosen position, inset from the icon's edges.
--- A bag addon that arranges its own icon corners can choose the position.
-function A.PlaceIcon(texture, host, inset, position)
-    position = position or A.db.iconPosition
+function A.PlaceIcon(texture, host, inset)
+    local position = A.db.iconPosition
     local x = position:find("LEFT") and inset or position:find("RIGHT") and -inset or 0
     local y = position:find("TOP") and -inset or position:find("BOTTOM") and inset or 0
     texture:SetPoint(position, host, position, x, y)

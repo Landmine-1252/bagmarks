@@ -6,15 +6,23 @@ local othersShown = 4
 
 function S:CreateRuleCheck()
     local f = UI.Window("BagMarksRuleCheck", "Check an item", 480, 360, nil, "FULLSCREEN")
-    UI.Label(f, "Enter an item ID, or Shift-click an item in your bags.", 16, -36, "GameFontHighlightSmall")
+    UI.Label(f, "Enter an item ID or Shift + left-click a bag item.", 16, -36, "GameFontHighlightSmall")
     local field = UI.Input(f, 16, -56, 300, "Item ID or item link")
     field:SetMaxLetters(300)
     field:HookScript("OnTextChanged", function() self:RefreshRuleCheck() end)
     field:SetScript("OnEnterPressed", function() field:ClearFocus() end)
     field:SetScript("OnEscapePressed", function() f:Hide() end)
     self.checkFrame, self.checkItem = f, field
-    self.checkResult = UI.Label(f, "", 16, -96)
-    self.checkResult:SetWidth(448)
+    local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 16, -96)
+    scroll:SetSize(428, 214)
+    self.checkScroll = scroll
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(425, 214)
+    scroll:SetScrollChild(content)
+    self.checkContent = content
+    self.checkResult = UI.Label(content, "", 0, 0)
+    self.checkResult:SetWidth(425)
     self.checkResult:SetJustifyV("TOP")
     self.checkEdit = UI.Button(f, "Edit rule", 140, 16, -322, function()
         local key, id = self.checkKey, self.checkID
@@ -66,12 +74,16 @@ function S:RuleCheckLines(id, link)
         elseif not A.IsFeatureEnabled(rule.mark) then status = " " .. A.states[rule.mark] .. " is turned off in General." end
         lines[#lines + 1] = "New copies: " .. A.states[rule.mark] .. ", from " .. Rules:Label(key) .. "." .. status
     else
-        local material, craft
-        if A.Store:MarksMaterials() then material, craft = A.MailRoutes:ShouldMarkMaterial(id, link) end
-        if material then lines[#lines + 1] = "New copies: Mail, from your material settings."
+        local material, craft, source
+        if A.Store:MarksMaterials() then material, craft, source = A.MailRoutes:ShouldMarkMaterial(id, link) end
+        if source == "stock" then lines[#lines + 1] = "New copies can fill a stock target by Mail."
+        elseif source == "craft" then lines[#lines + 1] = "Profession routing marks new copies for Mail."
+        elseif material then lines[#lines + 1] = "New copies: Mail, from your material settings."
         elseif craft then lines[#lines + 1] = "New copies: not marked. This character's " .. craft .. " uses this material."
         else lines[#lines + 1] = "New copies: no rule marks this item." end
     end
+    local keep = A.Stock:Target(id)
+    if keep > 0 then lines[#lines + 1] = "BagMarks keeps " .. keep .. " in your bags across sales, mail and deposits." end
     local others = {}
     Rules:Each(function(otherKey, other)
         if other.mark and otherKey ~= key and Rules:Matches(otherKey, id, link) then
@@ -91,6 +103,11 @@ function S:RuleCheckLines(id, link)
         local to, reason = A.MailRoutes:Resolve(id, "mail", link)
         if to then lines[#lines + 1] = "Marked Mail goes to " .. A.MailRoutes:DisplayName(to) .. " (" .. reason .. ")."
         else lines[#lines + 1] = "Marked Mail stays in your bags: " .. reason .. "." end
+        if to then
+            local count, held = A.Stock:Allowance(to, id)
+            if count == 0 then lines[#lines + 1] = "Mail held. " .. A.Operations.holdReasons[held] .. "."
+            elseif count then lines[#lines + 1] = "Up to " .. count .. " more needed for that stock target." end
+        end
         local path = A.MailRoutes:AnyLoop(id, link)
         if path then lines[#lines + 1] = "Mail loop: " .. loopText(path) .. ". Change one of these recipients." end
     end
@@ -108,6 +125,8 @@ function S:RefreshRuleCheck()
     else
         self.checkResult:SetText(text:find("%S") and "Enter an item ID or paste an item link." or "")
     end
+    self.checkContent:SetHeight(math.max(214, self.checkResult:GetStringHeight() + 4))
+    self.checkScroll:SetVerticalScroll(0)
     self.checkEdit:SetText(self.checkKey and "Edit rule" or "Add item rule")
     self.checkEdit:SetEnabled(id ~= nil and not A.readOnly and A.AnyFeatureEnabled() and true or false)
 end
@@ -115,7 +134,7 @@ end
 -- Shift-clicking an item while a BagMarks item field has focus fills in its link.
 function S:InsertLink(link)
     if not A.Safe(link) or type(link) ~= "string" or not link:find("|Hitem:", 1, true) then return end
-    for _, field in ipairs({ self.checkItem or false, self.ruleItem or false }) do
+    for _, field in ipairs({ self.checkItem or false, self.ruleItem or false, self.targetItem or false }) do
         if field and field:IsVisible() and field:HasFocus() and field:IsEnabled() then
             field:SetText(link)
             return true

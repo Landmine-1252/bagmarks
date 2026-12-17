@@ -27,6 +27,20 @@ function Bagnon:Paint(button)
     A.Bags:Repainted(button)
 end
 
+-- Bagnon parks Blizzard's bank under a hidden frame and shows its own. Its
+-- bank frame exists once first opened. It can show another character's
+-- saved bank, so only the player's own live bank counts.
+function Bagnon:BankWindow()
+    local addon = _G.Bagnon
+    local frames = type(addon) == "table" and addon.Frames
+    if type(frames) ~= "table" or type(frames.Get) ~= "function" then return end
+    local ok, view = pcall(frames.Get, frames, "bank")
+    if not ok or type(view) ~= "table" or type(view.IsVisible) ~= "function" or not A.API:WindowVisible(view) then return end
+    local read, cached = pcall(view.IsCached, view)
+    local found, owner = pcall(view.GetOwner, view)
+    if read and not cached and found and type(owner) == "table" and not owner.offline then return view end
+end
+
 function Bagnon:Install()
     local addon = _G.Bagnon
     if self.hooked or type(addon) ~= "table" or type(addon.Item) ~= "table" or type(addon.Item.Update) ~= "function" then return end

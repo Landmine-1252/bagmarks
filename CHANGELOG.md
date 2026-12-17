@@ -1,5 +1,40 @@
 # BagMarks Changelog
 
+## 2.0.0 - Inventory overview, stock targets and smarter routing
+
+### Getting started
+
+- **Shift + right-click** opens an item's mark menu on a fresh install. Upgrades keep saved shortcuts. Choose **Marking → Reset mouse shortcut** to switch without clearing your other settings.
+- Open **`/bm overview`** to see vendor totals, mail recipients, deposits and held stacks. Search, filter or click a row to edit it. **Stop marking** stays available after the first mark.
+- The [quick start](README.md) shows the new Overview. The [player guide](docs/GUIDE.md) covers setup, examples and troubleshooting.
+
+### Automation
+
+- **Stock** lets you keep a reserve, preview supplies for alts and track incoming mail. BagMarks prefers whole stacks and can split the excess into a free regular bag slot.
+- **Professions** can route new materials to known crafters. Automatic shortage and profession routing both start off.
+- **Review** lets you approve several suggested rules together. **Cleanup** flags unmarked items with steady or growing counts for you to review.
+- Mark items and open the matching window. Merchants sell eligible Junk, your bank accepts Bank stacks and **Send Mail** prepares the next letter. All three start automatically on fresh installs. Upgrades keep saved preferences.
+- **Safeguards** holds Rare or better items, stacks worth at least 10 gold and recent buybacks for review. Use `/bm sell` at a merchant to review them.
+- Review each letter and click **Send**. Use `/bm attach` for one-time letters and retries or `/bm deposit` to retry a bank deposit.
+- **`/bm stop`** interrupts a sale, deposit or mail batch. BagMarks still checks the last sale or deposit for completion. You can resume a stopped one-time letter when its recipient and attachments still match.
+
+### Fixes
+
+- Removed the extra sale, deposit and attachment buttons. BagMarks waits briefly for slow merchant windows, prices, bank access and a busy mail cursor. Automatic sales skip new or changed stacks during startup and stop if the merchant window is hidden.
+- Bank marks now deposit automatically when EllesmereUI Bags hides Blizzard's bank. Switching to a cached character stops further transfers.
+- Baganator marks follow the chosen position after a reload and the correct item after sorting. Upgrade arrows can share a button with a lock. Deposits work from Baganator's live character bank.
+- The new window scales to fit smaller screens. Diagnostics compare Overview totals with a fresh bag scan without including search text.
+- Blizzard's **Sell All Junk** button can no longer sell a protected grey item after you click the merchant window. BagMarks' cover over the button used to end up under it.
+
+### Bag addons and UI suites
+
+- **BetterBags** shows marks and takes marking clicks. A button that combines identical stacks opens a picker, as in Baganator.
+- **DaylightUI** bags show marks above their slot art.
+- Junk sells through DaylightUI's and BetterBags' vendor windows. Other addons that hide Blizzard's merchant window still get the chat notice.
+- Bank marks deposit from the live bank in Bagnon, BetterBags and DaylightUI.
+- BagMarks can't prepare letters on DaylightUI's Send page. Use its swap icon to switch to Blizzard's mailbox.
+- `/bm debug` names the vendor and bank window in use and reports BetterBags and DaylightUI.
+
 ## 1.9.0 - Rule suggestions for repeat sales and mail
 
 - **`/bm suggestions`** shows items you marked by hand and sold in two batches or mailed twice to the same recipient. Pick a suggestion to review a rule for this character, then click **Save rule**. You can also reach suggestions from **Item rules** or the item's mark menu.

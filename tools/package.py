@@ -30,6 +30,8 @@ def texture_sizes(version):
         marks.append("Auction")
     if version >= (1, 7, 5):
         marks.append("Bank")
+    if version >= (2, 0, 0):
+        sizes["Navigation"] = (128, 128)
     sizes.update({theme + mark: (32, 32) for theme in themes for mark in marks})
     return sizes
 

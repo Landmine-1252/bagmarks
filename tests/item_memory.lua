@@ -281,6 +281,7 @@ return function(M, A, test, eq, mark)
     end)
 
     test("remembered Junk follows normal sale settings and eligibility", function()
+        A.SetOption("autoSellJunk", false)
         remember(true); item("Item-First", 1); markAndRemember(1, "Mark as Junk", "junk"); M.bags[0][1] = nil
         local fresh = item("Item-Fresh", 1); local quest = item("Item-Quest", 2); quest.quest = true
         MerchantFrame:Show(); event("MERCHANT_SHOW"); M.tick(1)

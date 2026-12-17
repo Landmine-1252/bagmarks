@@ -3,7 +3,7 @@ local _, A = ...
 local UI = A.UI
 local S = { width = 654, tabs = {}, panels = {}, checks = {} }
 A.Settings = S
-local windowWidth, windowHeight = 860, 620
+local windowWidth, windowHeight = 886, 632
 
 local function generalDetail()
     if A.readOnly then return "Your saved settings belong to a newer version of BagMarks." end
@@ -34,14 +34,19 @@ local function mailDetail()
 end
 
 local pages = {
-    { "General", generalDetail, "CreateGeneral" },
-    { "Marking", "Choose how to mark an item with your mouse or keyboard.", "CreateMarking" },
+    { "Overview", "See what leaves your bags, where it goes and what stays behind.", "CreateOverview", "Inventory" },
+    { "Review", "Save repeat decisions as character rules or review items that have been sitting in your bags.", "CreateReview" },
+    { "Stock", "Set a quantity to keep in your bags. Mail can fill shortages on your other characters.", "CreateStock" },
+    { "Item rules", rulesDetail, "CreateRuleList", "Automation" },
     { "Mail", mailDetail, "CreateMailPanel" },
-    { "Item rules", rulesDetail, "CreateRuleList" },
+    { "Professions", "Route new materials to the characters who craft with them.", "CreateProfessions" },
+    { "Safeguards", "Decide which Junk stacks need your approval before a merchant sale.", "CreateSafeguards" },
+    { "General", generalDetail, "CreateGeneral", "Settings" },
+    { "Marking", "Choose how to mark an item with your mouse or keyboard.", "CreateMarking" },
     { "Appearance", "Choose how marks appear in your bags and bank.", "CreateAppearance" },
     { "Backup", function()
         if A.readOnly then return "Your saved settings belong to a newer version of BagMarks." end
-        return "Save your settings, item rules and mail recipients as text, or restore them on any account."
+        return "Save settings, item rules, mail recipients and stock targets as text, or restore a backup."
     end, "CreateBackup" },
 }
 
@@ -54,6 +59,8 @@ local function checkbox(parent, key, label, x, y, width, getValue, setValue)
     button:SetSize(25, 25)
     button:SetPoint("TOPLEFT", x, y)
     button:SetHitRectInsets(0, 25 - width, 0, 0)
+    button.Text:ClearAllPoints()
+    button.Text:SetPoint("LEFT", button, "RIGHT", 2, 0)
     button.Text:SetText(label)
     button.Text:SetFontObject("GameFontHighlight")
     button.key, button.getValue = key, getValue
@@ -118,10 +125,11 @@ function S:CreateGeneral(panel)
     local hint = UI.Label(automation, "Choose Item rule in an item's menu to save a rule.", 26, -57, "GameFontHighlightSmall")
     hint:SetWidth(w - 34)
     UI.Button(automation, "View item rules", 120, w - 120, -30, function() self:OpenItemRoutes() end)
-    local sell = self:Check(automation, "autoSellJunk", "Automatically sell marked junk", 0, -76, w)
-    UI.Tip(sell, "Automatically sell marked junk", "Sell all eligible Junk whenever you open a merchant, without a list to confirm. Starts at your next visit. Click Stop Selling to stop a sale.")
+    local sell = self:Check(automation, "autoSellJunk", "Automatically sell marked junk", 0, -76, w - 142)
+    self.guardLink = UI.Button(automation, "Safeguards", 120, w - 120, -75, function() self:SelectTab("Safeguards") end)
+    UI.Tip(sell, "Automatically sell marked junk", "Sell eligible Junk when the merchant opens. Use /bm stop to interrupt a sale or /bm sell to review held Junk.")
     local deposit = self:Check(automation, "autoDepositBank", "Automatically deposit marked items in your bank", 0, -102, w)
-    UI.Tip(deposit, "Automatically deposit marked items", "When you open your bank, move stacks marked Bank into your character bank. Their marks clear once they arrive.")
+    UI.Tip(deposit, "Automatically deposit marked items", "Move Bank stacks into your character bank when it opens. Use /bm stop to interrupt or /bm deposit to retry.")
 end
 
 function S:CreateMarking(panel)
@@ -146,6 +154,15 @@ function S:CreateMarking(panel)
     UI.Tip(self.modifier, "Modifier keys", "Marking Mode only reserves the mouse button while the mode is on.")
     UI.Tip(self.markingAction, "Click action", "Cycle through your enabled marks or choose one from a menu. The Mark hovered item key does the same.")
     self.interactionHint = UI.Label(mouse, "", 14, -128, "GameFontHighlightSmall")
+    self.interactionHint:SetWidth(w - 208)
+    self.interactionHint:SetJustifyH("LEFT")
+    self.mouseDefaults = UI.Button(mouse, "Reset mouse shortcut", 166, w - 180, -121, function()
+        if A.readOnly then return end
+        A.db.modifier, A.db.mouseButton, A.db.markingAction = A.defaults.modifier, A.defaults.mouseButton, A.defaults.markingAction
+        A.Refresh()
+    end)
+    UI.Tip(self.mouseDefaults, "Reset mouse shortcut", "Use " .. A.Interaction:Shortcut(A.defaults)
+        .. " to open the mark menu. Keeps your keyboard shortcuts and other settings.")
     local keys = UI.Panel(panel, 0, -171, w, 175)
     UI.Label(keys, "Keyboard shortcut", 14, -15, "GameFontNormal")
     self.bindingChoice = UI.MenuButton(keys, "", w - 218, 204, -9, function(owner)
@@ -177,7 +194,7 @@ end
 
 local previewItems = {
     { "locked", "Locked", "INV_Sword_04" }, { "junk", "Junk", "INV_Misc_Bone_01" },
-    { "mail", "Mail", "INV_Fabric_Linen_01" }, { "disenchant", "Disenchant", "INV_Staff_13" }, { "auction", "AH", "INV_Misc_Coin_01" },
+    { "mail", "Mail", "INV_Fabric_Linen_01" }, { "disenchant", "DE", "INV_Staff_13" }, { "auction", "AH", "INV_Misc_Coin_01" },
     { "bank", "Bank", "INV_Misc_Bag_10" },
 }
 
@@ -187,17 +204,19 @@ function S:CreateAppearance(panel)
     self:Check(display, "overlays", "Show item icons", 10, -6, w - 20)
     UI.Line(display, 14, -37, w - 28)
     self:Check(display, "tooltips", "Show tooltip labels", 10, -41, w - 20)
+    UI.Line(display, 14, -71, w - 28)
     self:Check(display, "minimap", "Show minimap button", 10, -74, w - 20)
     local preview = UI.Panel(panel, 0, -125, w, 108)
     UI.Label(preview, "Mark size", 14, -12, "GameFontNormal")
     self.sizeButtons, self.previewMarks = {}, {}
     for i, option in ipairs(A.IconSizes) do
         local size = option[1]
-        local button = UI.Button(preview, option[2], 94, 14 + (i - 1) * 96, -34, function() A.SetOption("iconSize", size) end)
+        local button = UI.Button(preview, ({ "Small", "Medium", "Full icon" })[i], 86, 14 + (i - 1) * 92, -34, function() A.SetOption("iconSize", size) end)
+        UI.Tip(button, option[2], "Preview the size of each mark on a bag item.")
         self.sizeButtons[size] = button
     end
     UI.Label(preview, "Position", 14, -77, "GameFontNormal")
-    self.positionChoice = UI.MenuButton(preview, "", 186, 116, -71, function(owner)
+    self.positionChoice = UI.MenuButton(preview, "", 186, 98, -71, function(owner)
         MenuUtil.CreateContextMenu(owner, function(_, root)
             for _, option in ipairs(A.IconPositions) do
                 local position = option[1]
@@ -207,16 +226,17 @@ function S:CreateAppearance(panel)
         end)
     end)
     UI.Tip(self.positionChoice, "Position", "Choose the corner, or the center, where small and medium marks appear on an item.")
+    UI.Line(preview, 298, -12, 1, 84)
     for i, item in ipairs(previewItems) do
-        local frame = UI.Panel(preview, 308 + (i - 1) * 43, -14, 38, 38, "field")
+        local frame = UI.Panel(preview, 315 + (i - 1) * 56, -20, 38, 38, "field")
         local artwork = frame:CreateTexture(nil, "ARTWORK")
         artwork:SetTexture("Interface\\Icons\\" .. item[3])
         artwork:SetPoint("TOPLEFT", 1, -1)
         artwork:SetSize(36, 36)
         local mark = frame:CreateTexture(nil, "OVERLAY")
         self.previewMarks[item[1]] = mark
-        local label = UI.Label(frame, item[2], -13, -48, "GameFontHighlightSmall")
-        label:SetWidth(64)
+        local label = UI.Label(frame, item[2], -8, -48, "GameFontHighlightSmall")
+        label:SetWidth(54)
         label:SetJustifyH("CENTER")
     end
     UI.Label(panel, "Icon theme", 4, -248, "GameFontNormal")
@@ -225,13 +245,15 @@ function S:CreateAppearance(panel)
     local buttonWidth = (w - 2 * gap) / 3
     for i, theme in ipairs(A.themeOrder) do
         local column, row = (i - 1) % 3, math.floor((i - 1) / 3)
-        local button = UI.Button(panel, theme, buttonWidth, column * (buttonWidth + gap), -270 - row * 38,
+        local button = UI.Button(panel, theme, buttonWidth, column * (buttonWidth + gap), -270 - row * 43,
             function() A.SetOption("theme", theme) end)
-        button:SetHeight(34)
+        button:SetHeight(37)
         local label = button:GetFontString()
         label:ClearAllPoints()
         label:SetPoint("LEFT", 10, 0)
-        button.indicator = UI.Line(button, 3, -7, 3, 20, "accent")
+        label:SetJustifyH("LEFT")
+        label:SetWidth(buttonWidth - 138)
+        button.indicator = UI.Line(button, 3, -8, 3, 21, "accent")
         for j, item in ipairs(previewItems) do
             local icon = button:CreateTexture(nil, "OVERLAY")
             icon:SetSize(18, 18)
@@ -240,49 +262,70 @@ function S:CreateAppearance(panel)
         end
         self.themeButtons[theme] = button
     end
-    self.iconSizeNote = UI.Label(panel, "", 4, -428, "GameFontHighlightSmall")
+    self.iconSizeNote = UI.Label(panel, "", 4, -450, "GameFontHighlightSmall")
+    self.iconSizeNote:SetWidth(w - 8)
 end
 
 function S:Create()
     if self.frame then return end
     local f = UI.Window("BagMarksSettings", "BagMarks " .. A.version, windowWidth, windowHeight)
     self.frame, self.bindingAction = f, A.Bindings.action
-    local rail = UI.Panel(f, 8, -29, 150, windowHeight - 38, "rail")
+    local surface = f:CreateTexture(nil, "BACKGROUND", nil, 7)
+    surface:SetColorTexture(unpack(UI.colors.window))
+    surface:SetPoint("TOPLEFT", 8, -29)
+    surface:SetSize(windowWidth - 16, windowHeight - 38)
+    local rail = UI.Panel(f, 8, -29, 176, windowHeight - 38, "rail")
+    self.rail = rail
+    UI.Icon(rail, "Interface\\AddOns\\" .. A.name .. "\\Media\\BagMarks.tga", 14, -11, 31)
+    self.character = UI.Caption(rail, "", 52, -10, 116, "GameFontNormal", "text")
+    self.activity = UI.Caption(rail, "", 52, -27, 116, "GameFontHighlightSmall", "mint")
+    UI.Line(rail, 14, -54, 148)
     for i, entry in ipairs(pages) do
         local name = entry[1]
-        local tab = UI.ListButton(rail, name, 134, 8, -19 - (i - 1) * 38, function() self:SelectTab(name) end)
+        local tab = UI.ListButton(rail, name, 160, 8, -19 - (i - 1) * 38, function() self:SelectTab(name) end)
         tab:SetHeight(32)
+        local selection = tab:CreateTexture(nil, "BACKGROUND")
+        selection:SetAllPoints(tab)
+        selection:SetColorTexture(unpack(UI.colors.active))
+        tab.selection = selection
+        tab.navIcon = UI.Icon(tab, nil, 10, -7, 18)
+        UI.Glyph(tab.navIcon, i)
+        if entry[4] then tab.section = UI.Label(rail, entry[4]:upper(), 0, 0, "GameFontHighlightSmall") end
         local caption = tab:GetFontString()
         caption:ClearAllPoints()
-        caption:SetPoint("LEFT", 13, 0)
+        caption:SetPoint("LEFT", 37, 0)
         tab.indicator = UI.Line(tab, 0, -7, 3, 18, "accent")
+        if name == "Review" then self.reviewBadge = UI.Caption(tab, "", 115, -7, 34, "GameFontNormal", "accent", "RIGHT") end
         self.tabs[name] = tab
         local panel = CreateFrame("Frame", nil, f)
         panel.detail, panel.build = entry[2], entry[3]
         panel:Hide()
-        panel:SetPoint("TOPLEFT", 182, -111)
+        panel:SetPoint("TOPLEFT", 208, -121)
         panel:SetSize(self.width, 488)
         self.panels[name] = panel
     end
-    UI.Line(rail, 12, -529, 134)
-    UI.Button(rail, "Diagnostics", 134, 12, -544, function() A.Diagnostics:Open() end)
-    self.pageTitle = UI.Label(f, "", 182, -51, "GameFontNormalLarge")
-    self.pageDetail = UI.Label(f, "", 182, -78, "GameFontHighlightSmall")
+    UI.Line(rail, 14, -535, 148)
+    UI.Button(rail, "Diagnostics", 148, 14, -551, function() A.Diagnostics:Open() end)
+    self.pageTitle = UI.Label(f, "", 208, -47, "GameFontNormalLarge")
+    self.pageDetail = UI.Label(f, "", 208, -74, "GameFontHighlightSmall")
     self.pageDetail:SetWidth(self.width)
-    local footer = UI.Panel(f, 182, -519, self.width, 79)
+    UI.Line(f, 208, -105, self.width)
+    UI.Line(f, 208, -105, 54, 1, "brass")
+    local footer = UI.Panel(f, 208, -529, self.width, 79)
     self.modeFooter = footer
     self.modeStatus = UI.Label(footer, "", 14, -12, "GameFontNormal")
     self.modeHint = UI.Label(footer, "", 14, -38, "GameFontHighlightSmall")
     self.modeHint:SetWidth(self.width - 180)
     self.modeButton = UI.Button(footer, "", 154, self.width - 168, -26, function() A.ToggleMode() end)
     f:HookScript("OnShow", function()
-        self:SelectTab(self.selectedTab or "General")
+        self:SelectTab(self.selectedTab or (A.IsEnabled() and "Overview" or "General"))
     end)
     f:HookScript("OnHide", function()
         local field = self:EditingRecipient()
         if field then field:ClearFocus() end
         if self.ruleSearch then self.ruleSearch:ClearFocus() end
         if self.ruleFrame then self.ruleFrame:Hide() end
+        self:LeaveInventoryPage()
         A.Bindings:StopCapture()
     end)
 end
@@ -297,6 +340,7 @@ function S:SelectTab(name)
     local previous = self.selectedTab
     self.selectedTab = name
     if previous ~= name then
+        self:LeaveInventoryPage()
         local field = self:EditingRecipient()
         if field then field:ClearFocus() end
         if previous == "Item rules" then
@@ -304,6 +348,10 @@ function S:SelectTab(name)
             if self.ruleFrame then self.ruleFrame:Hide() end
         elseif previous == "Mail" then self:ShowMailRecipes(false)
         elseif previous == "Marking" then A.Bindings:StopCapture() end
+    end
+    if name == "Overview" or name == "Stock" or name == "Review" then
+        self.requestedRuleItems = self.requestedRuleItems or {}
+        if not A.Operations.job and A.CanAct() then A.Store:RefreshInventory() end
     end
     if panel.build then
         self[panel.build](self, panel)
@@ -338,6 +386,8 @@ function S:RefreshMarking()
     local menuEnabled = not A.readOnly and MenuUtil and MenuUtil.CreateContextMenu and true or false
     for _, button in ipairs({ self.modifier, self.mouseButton, self.markingAction, self.bindingChoice }) do button:SetEnabled(menuEnabled) end
     self.interactionHint:SetText(A.Interaction:Hint())
+    self.mouseDefaults:SetEnabled(not A.readOnly and (A.db.modifier ~= A.defaults.modifier
+        or A.db.mouseButton ~= A.defaults.mouseButton or A.db.markingAction ~= A.defaults.markingAction))
     local hovering = self.bindingAction == A.Bindings.hoverAction
     self.bindingChoice:SetText(hovering and "Mark hovered item" or "Toggle marking mode")
     self.binding:SetText("Assigned key: " .. A.Bindings:Text(self.bindingAction))
@@ -411,28 +461,40 @@ function S:Refresh()
     if not self.selectedTab or self.panels[self.selectedTab].build then return end
     local mail = A.MailFeaturesEnabled()
     local rules = A.AnyFeatureEnabled() and true or false
-    if mail ~= self.showMail or rules ~= self.showRules then
-        self.showMail, self.showRules = mail, rules
-        local y = -19
+    local regular, junk = A.IsFeatureEnabled("mail"), A.IsFeatureEnabled("junk")
+    if mail ~= self.showMail or rules ~= self.showRules or regular ~= self.showProfessions or junk ~= self.showGuards then
+        self.showMail, self.showRules, self.showProfessions, self.showGuards = mail, rules, regular, junk
+        local y = -66
         for _, page in ipairs(pages) do
             local name = page[1]
             local visible = (name ~= "Mail" or mail) and (name ~= "Item rules" or rules)
+                and (name ~= "Professions" or regular) and (name ~= "Safeguards" or junk)
+                and (rules or (name ~= "Overview" and name ~= "Review" and name ~= "Stock"))
             local tab = self.tabs[name]
             tab:SetShown(visible)
+            if tab.section then
+                tab.section:SetShown(visible)
+                tab.section:ClearAllPoints()
+                tab.section:SetPoint("TOPLEFT", 17, y)
+                if visible then y = y - 20 end
+            end
             if visible then
                 tab:ClearAllPoints()
                 tab:SetPoint("TOPLEFT", 8, y)
-                y = y - 38
+                y = y - 34
+                if name == "Stock" or name == "Safeguards" then y = y - 10 end
             end
         end
     end
     if not self.tabs[self.selectedTab]:IsShown() then return self:SelectTab("General") end
+    local suggestions = self:RefreshIdentity()
     self:RefreshPageDetail()
     if self.selectedTab == "General" then
         for _, check in pairs(self.featureChecks) do paintCheck(check) end
         self.automation:SetShown(rules)
         local sell, deposit = self.checks.autoSellJunk, self.checks.autoDepositBank
         sell:SetShown(A.IsFeatureEnabled("junk"))
+        self.guardLink:SetShown(A.IsFeatureEnabled("junk"))
         deposit:SetShown(A.IsFeatureEnabled("bank"))
         -- Without Junk, the deposit option takes the sell option's row.
         deposit:ClearAllPoints()
@@ -444,6 +506,11 @@ function S:Refresh()
     elseif self.selectedTab == "Appearance" then self:RefreshAppearance()
     elseif self.selectedTab == "Mail" then self:RefreshRecipient()
     elseif self.selectedTab == "Backup" then self:RefreshBackup()
+    elseif self.selectedTab == "Overview" then self:RefreshOverview()
+    elseif self.selectedTab == "Stock" then self:RefreshStock()
+    elseif self.selectedTab == "Review" then self:RefreshReview(suggestions)
+    elseif self.selectedTab == "Professions" then self:RefreshProfessions()
+    elseif self.selectedTab == "Safeguards" then self:RefreshSafeguards()
     elseif self.ruleFrame and self.ruleFrame:IsVisible() then self:RefreshRuleEditor() end
     for _, check in pairs(self.checks) do
         if check:IsVisible() then paintCheck(check) end

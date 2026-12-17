@@ -55,7 +55,6 @@ return function(M, A, test, eq, mark)
 
     test("marking clicks reach BagMarks after Blizzard raises its bag window", function()
         M.item("Item-A", 0, 1)
-        A.db.modifier = "SHIFT"
         -- Blizzard's slots live in a toplevel bag window. The client raises it
         -- when the bag opens and whenever it is clicked.
         local window = CreateFrame("Frame", nil, UIParent)
@@ -72,14 +71,16 @@ return function(M, A, test, eq, mark)
         M.menu = nil; A.ToggleMode()
         -- Shift + Right Click, with the window raised after the Shift repaint.
         M.shift = true; A.eventFrame:Fire("OnEvent", "MODIFIER_STATE_CHANGED"); raise()
+        click("LeftButton", { button, overlay })
+        eq(M.nativeClicks, 1); eq(M.menu, nil)
         click("RightButton", { button, overlay })
-        eq(M.menu.owner, button); eq(M.nativeClicks, 0)
+        eq(M.menu.owner, button); eq(M.nativeClicks, 1)
         -- Other clicks still reach the slot.
         M.shift = false; A.eventFrame:Fire("OnEvent", "MODIFIER_STATE_CHANGED")
-        click("RightButton", { button, overlay }); eq(M.nativeClicks, 1)
+        click("RightButton", { button, overlay }); eq(M.nativeClicks, 2)
         assert(A.Diagnostics:Report():find("MarkingClicks: caught=2, missed=0", 1, true))
         -- /bm debug counts a marking click that reaches the slot instead.
-        M.shift = true; button:Fire("OnClick", "RightButton"); eq(M.nativeClicks, 2)
+        M.shift = true; button:Fire("OnClick", "RightButton"); eq(M.nativeClicks, 3)
         assert(A.Diagnostics:Report():find("MarkingClicks: caught=2, missed=1", 1, true))
     end)
 
@@ -368,7 +369,7 @@ return function(M, A, test, eq, mark)
     test("General leads with the usable shortcut and the selected click action", function()
         local s = A.Settings
         s:Toggle()
-        eq(s.pageDetail:GetText(), "Ctrl + Shift + Right Click on a bag item to open its mark menu.")
+        eq(s.pageDetail:GetText(), "Shift + Right Click on a bag item to open its mark menu.")
         A.SetOption("mouseButton", "MiddleButton"); A.SetOption("modifier", "ALT"); A.SetOption("markingAction", "cycle")
         eq(s.pageDetail:GetText(), "Alt + Middle Click on a bag item to cycle its mark.")
         s.modeButton:Fire("OnClick")

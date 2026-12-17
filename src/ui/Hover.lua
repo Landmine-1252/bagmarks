@@ -8,7 +8,7 @@ A.Hover = Hover
 
 function Hover:Available()
     -- Never reinterpret a typing key, drag/drop, or spell target as a mark.
-    return A.CanAct() and not GetCursorInfo()
+    return A.CanAct() and not A.API:CursorBusy()
         and not (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus())
         and not (A.Bindings.capture and A.Bindings.capture:IsShown())
         and not (SpellIsTargeting and SpellIsTargeting())

@@ -54,11 +54,13 @@ function Frame:GetFrameStrata() return self.strata or (self.parent and self.pare
 function Frame:SetFrameLevel(l) self.levelOffset = l - (self.parent and self.parent:GetFrameLevel() or 0) end
 function Frame:SetAlpha(alpha) self.alpha = alpha end
 function Frame:GetAlpha() return self.alpha or 1 end
+function Frame:GetEffectiveAlpha() return self:GetAlpha() * (self.parent and self.parent:GetEffectiveAlpha() or 1) end
 function Frame:GetFrameLevel() return (self.parent and self.parent:GetFrameLevel() or 0) + (self.levelOffset or 1) end
 function Frame:SetToplevel(value) self.toplevel = value end
 function Frame:SetClampedToScreen(value) self.clamped = value end
 function Frame:SetMovable(value) self.movable = value end
 function Frame:EnableMouse(value) self.mouse = value end
+function Frame:EnableMouseWheel(value) self.wheel = value end
 function Frame:EnableKeyboard(value) self.keyboard = value end
 function Frame:SetPropagateKeyboardInput(value) self.propagateKeyboard = value end
 function Frame:SetMouseMotionEnabled(value) self.motion = value end
@@ -120,6 +122,8 @@ function Frame:SetDrawLayer(layer, sublevel) self.layer, self.sublevel = layer, 
 function Frame:GetDrawLayer() return self.layer, self.sublevel end
 function Frame:SetVertexColor(...) self.color = { ... } end
 function Frame:SetColorTexture(...) self.color = { ... } end
+function CreateColor(...) return { ... } end
+function Frame:SetGradient(...) self.gradient = { ... } end
 function Frame:SetDesaturated(value) self.desaturated = value end
 function Frame:SetHighlightTexture(value) self.highlight = value end
 function Frame:LockHighlight() self.highlightLocked = true end
@@ -188,8 +192,10 @@ GameTooltip = newFrame("GameTooltip", "GameTooltip", UIParent)
 GameTooltip:Hide()
 MerchantFrame = newFrame("Frame", "MerchantFrame", UIParent)
 MerchantFrame.selectedTab = 1
+MerchantFrameTab1 = newFrame("Button", "MerchantFrameTab1", MerchantFrame)
 MerchantFrame:Hide()
 MerchantSellAllJunkButton = newFrame("Button", "MerchantSellAllJunkButton", MerchantFrame)
+MailFrameTab2 = newFrame("Button", "MailFrameTab2", UIParent)
 SendMailFrame = newFrame("Frame", "SendMailFrame", UIParent)
 function SendMailFrame:FocusGamepad() end
 SendMailFrame:Hide()
@@ -221,7 +227,8 @@ BankFrame.BankPanel = newFrame("Frame", nil, BankFrame)
 BankFrame:Hide()
 UISpecialFrames, SlashCmdList = {}, {}
 DEFAULT_CHAT_FRAME = { AddMessage = function(_, message) M.messages[#M.messages + 1] = message end }
-Enum = { BagIndex = { Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3, Bag_4 = 4, ReagentBag = 5 },
+Enum = { BagIndex = { Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3, Bag_4 = 4, ReagentBag = 5,
+        CharacterBankTab_1 = 6, AccountBankTab_1 = 12 },
     ItemClass = { Weapon = 2, Armor = 4, Tradegoods = 7, Recipe = 9 },
     BagSlotFlags = { ExcludeJunkSell = 64 },
     BankType = { Character = 0, Account = 2 }, TooltipDataType = { Item = 0 },
@@ -253,6 +260,9 @@ function C_AddOns.GetNumAddOns() return #M.addons end
 function C_AddOns.GetAddOnInfo(index) return M.addons[index].name end
 function C_AddOns.IsAddOnLoaded(index) return M.addons[index].loaded end
 C_MerchantFrame = { SellAllJunkItems = function() if M.bulkSale then M.bulkSale() end end }
+function C_MerchantFrame.GetBuybackItemID(index)
+    return M.buyback[index] and M.buyback[index].itemID
+end
 ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
 local function at(bag, slot) return M.bags[bag] and M.bags[bag][slot] end
 function GetInventoryItemID(unit, slot)
@@ -267,6 +277,11 @@ C_Container = {
         return M.excludedBags[bag] or false
     end,
     GetContainerNumSlots = function(bag) return M.bags[bag] and not (M.loadingBags and M.loadingBags[bag]) and 32 or 0 end,
+    GetContainerNumFreeSlots = function(bag)
+        local count = C_Container.GetContainerNumSlots(bag)
+        for _ in pairs(M.bags[bag] or {}) do count = count - 1 end
+        return count, M.families[bag] or 0
+    end,
     GetContainerItemInfo = function(bag, slot)
         M.reads = (M.reads or 0) + 1
         local i = at(bag, slot)
@@ -343,7 +358,27 @@ C_Container = {
         M.sold[#M.sold + 1] = i.guid
         M.bags[bag][slot] = nil
     end,
+    SplitContainerItem = function(bag, slot, count)
+        assert(not M.cursor)
+        local source = assert(at(bag, slot))
+        assert(not source.busy and not source.held and count > 0 and count < source.count)
+        M.splits = M.splits + 1
+        if M.rejectSplit then return end
+        local child = {}
+        for key, value in pairs(source) do child[key] = value end
+        child.guid, child.count = "Item-Split-" .. M.splits, count
+        source.count = source.count - count
+        M.cursor = { item = child, bag = bag, slot = slot, split = source }
+        if M.afterSplit then M.afterSplit(source, child) end
+    end,
     PickupContainerItem = function(bag, slot)
+        if M.cursor and M.cursor.split then
+            assert(not at(bag, slot))
+            if M.rejectPlacement then return end
+            M.bags[bag][slot], M.cursor = M.cursor.item, nil
+            if M.afterPlace then M.afterPlace(M.bags[bag][slot]) end
+            return
+        end
         assert(not M.cursor, "nonempty cursor")
         local i = at(bag, slot)
         if not i or i.busy or i.held then return end
@@ -361,6 +396,7 @@ C_Cursor = { GetCursorItem = function()
 end }
 InputUtil = { IsGamepadUIEnabled = function() return M.gamepad or false end }
 C_Item = {
+    GetStackCount = function(location) return locatedItem(location).count end,
     GetItemNameByID = function(id)
         local item = M.info and M.info[id]
         return item and not item.uncached and (item.secretName or item.name) or nil
@@ -488,7 +524,10 @@ function ClearCursor()
     M.clearCalls = (M.clearCalls or 0) + 1
     if M.failClear then error("cursor clear rejected") end
     if M.keepCursor then return end
-    if M.cursor then M.bags[M.cursor.bag][M.cursor.slot] = M.cursor.item; M.cursor = nil end
+    if M.cursor and M.cursor.split then
+        M.cursor.split.count = M.cursor.split.count + M.cursor.item.count
+        M.cursor = nil
+    elseif M.cursor then M.bags[M.cursor.bag][M.cursor.slot] = M.cursor.item; M.cursor = nil end
     if M.reentrantCursor then M.A.eventFrame:Fire("OnEvent", "CURSOR_CHANGED") end
 end
 
@@ -623,7 +662,8 @@ function SendMail() error("BagMarks must never send mail") end
 function SendMailFrame_SendMail() assert(M.playerSending, "Send requires a player click") end
 function DeleteCursorItem() error("BagMarks must never destroy an item") end
 function GetTime() return M.time end
-function GetCoinTextureString(value) return value .. " copper" end
+function GetServerTime() return (M.epoch or 1700000000) + math.floor(M.time) end
+C_CurrencyInfo = { GetCoinTextureString = function(value) return value .. " copper" end }
 function GetCursorPosition() return M.cursorX or 180, M.cursorY or 100 end
 function GetMouseFoci() return M.mouseFoci or {} end
 function GetCurrentKeyBoardFocus() return M.keyboardFocus end
@@ -856,6 +896,12 @@ function M.baganatorPaint(button, count)
             end
         end
     end
+    if button.SetItemDetails then return button:SetItemDetails(details) end
+    M.baganatorWidgets(button, details)
+end
+
+function M.baganatorWidgets(button, details)
+    local api = Baganator.API
     for _, widget in pairs(button.cornerPlugins) do widget:Hide() end
     if not details.itemID then return end
     for _, list in pairs(api.corners) do
@@ -897,8 +943,99 @@ function M.bagnonUpdate(button)
     button:Update(item and { itemID = item.itemID, stackCount = item.count, hyperlink = item.link } or {})
 end
 
+-- BetterBags is an AceAddon found through LibStub. Its Events module passes a
+-- context before each message's own arguments. Each slot has a click button
+-- from Blizzard's container template over a separate decoration.
+function M.betterBags()
+    local handlers = {}
+    local events = { handlers = handlers, sent = {} }
+    function events:RegisterMessage(name, callback)
+        handlers[name] = handlers[name] or {}
+        handlers[name][#handlers[name] + 1] = callback
+    end
+    function events:SendMessage(ctx, name, ...)
+        assert(type(ctx) == "table" and ctx.context, "BetterBags messages need a context")
+        self.sent[#self.sent + 1] = { name = name, args = { ... } }
+        for _, callback in ipairs(handlers[name] or {}) do callback(ctx, ...) end
+    end
+    local contexts = { New = function(_, name) return { context = name } end }
+    local addon = { Bags = {}, modules = { Events = events, Context = contexts } }
+    function addon:GetModule(name) return self.modules[name] end
+    local ace = { GetAddon = function(_, name) if name == "BetterBags" then return addon end end }
+    LibStub = function(name) if name == "AceAddon-3.0" then return ace end end
+    return addon, events
+end
+
+function M.betterBagsItem(bag, slot)
+    local frame = newFrame("Frame", nil, UIParent)
+    local holder = newFrame("Frame", nil, frame)
+    holder:SetID(bag)
+    local button = newFrame("ItemButton", nil, holder)
+    button:SetID(slot)
+    function button:GetBagID() return self.bagID or self:GetParent():GetID() end
+    button:SetScript("OnClick", function() M.nativeClicks = (M.nativeClicks or 0) + 1 end)
+    return { frame = frame, button = button, slotkey = bag .. "_" .. slot }
+end
+
+-- A full draw of item. merged is the total of identical stacks shown on it.
+function M.betterBagsDraw(item, merged)
+    local bag, slot = item.button:GetBagID(), item.button:GetID()
+    local stack = M.bags[bag] and M.bags[bag][slot]
+    item.currentData = { bagid = bag, slotid = slot, slotkey = item.slotkey, isItemEmpty = stack == nil,
+        stackedCount = merged or stack and stack.count,
+        itemInfo = stack and { itemID = stack.itemID, itemLink = stack.link, currentItemCount = stack.count } or {} }
+    local addon = LibStub("AceAddon-3.0"):GetAddon("BetterBags")
+    local events = addon:GetModule("Events")
+    events:SendMessage({ context = "draw" }, "item/Updated", item, {})
+end
+
+-- DaylightUI answers Baganator's widget calls with its own table. Each slot
+-- is a Blizzard container button in a holder named by the bag. Widgets go in
+-- a box above the slot art.
+function M.daylight()
+    local api = M.baganator()
+    Baganator.DaylightUI = true
+    return api
+end
+
+function M.daylightPaint(button)
+    local box = button.daylightBox or newFrame("Frame", nil, button)
+    button.daylightBox = box
+    box:SetFrameLevel(button:GetFrameLevel() + 2)
+    local item = M.bags[button:GetParent():GetID()] and M.bags[button:GetParent():GetID()][button:GetID()]
+    local api = Baganator.API
+    for _, list in pairs(api.corners) do
+        for _, id in ipairs(list) do
+            local setup = api.widgets[id]
+            if setup and not button.cornerPlugins[id] then
+                local widget = setup.onInit(button)
+                button.cornerPlugins[id] = widget
+                widget:SetParent(box)
+                widget:Hide()
+            end
+        end
+    end
+    local details = item and { itemID = item.itemID, itemLink = item.link, itemCount = item.count,
+        bagID = button:GetParent():GetID(), slotID = button:GetID() }
+    for _, widget in pairs(button.cornerPlugins) do widget:Hide() end
+    if not details then return end
+    for _, list in pairs(api.corners) do
+        for _, id in ipairs(list) do
+            local widget = button.cornerPlugins[id]
+            if widget and api.widgets[id].onUpdate(widget, details) then widget:Show(); break end
+        end
+    end
+end
+
+-- Exercise the same deliberate retry as the player.
+function M.attachMarked()
+    M.A.Slash("attach")
+end
+
 function M.reset(A)
     M.loadingBags = {}
+    M.epoch, A.Insights.reindex = nil, nil
+    M.families, M.splits, M.rejectSplit, M.rejectPlacement, M.afterSplit, M.afterPlace = {}, 0, nil, nil, nil, nil
     M.playerName, M.playerSurname, M.regionalNames, M.realm, M.playerGUID = nil, nil, nil, nil, nil
     M.requestedItems = {}
     M.A, M.bags, M.info, M.attachments, M.messages, M.sold, M.timers = A, {}, {}, {}, {}, {}, {}
@@ -937,10 +1074,13 @@ function M.reset(A)
     A.Bags.overlays, A.Bags.inputOwners, A.Bags.clicks = {}, {}, { caught = 0, missed = 0 }
     A.Bags:RefreshCombatInput()
     A.Hover:Refresh()
-    EUI_Bags = nil
+    EUI_Bags, EUI_BankFrame = nil, nil
+    BankFrame:SetParent(UIParent)
     A.Bags.views, A.Ellesmere.registered = {}, nil
-    Baganator, Bagnon = nil, nil
+    Baganator, Bagnon, LibStub, DaylightUINpc, DaylightUIBank = nil, nil, nil, nil, nil
     A.Baganator.registered, A.Baganator.deferred, A.Bagnon.hooked = nil, nil, nil
+    A.BetterBags.registered, A.BetterBags.waiting = nil, nil
+    MerchantFrame:SetParent(UIParent); MerchantFrame:SetAlpha(1)
     GameTooltip:Hide()
     GameTooltip.owner, GameTooltip.tooltipData, GameTooltip.lines = nil, nil, nil
     M.nativeClicks, M.menu = 0, nil

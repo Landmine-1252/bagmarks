@@ -24,10 +24,11 @@ end
 -- saved choices, including shortcuts selected before a default changed.
 A.defaults = {
     enabled = true, minimap = true, tooltips = true, overlays = true, iconSize = "corner",
-    iconPosition = "TOPRIGHT", modifier = "CTRL-SHIFT", mouseButton = "RightButton", markingAction = "menu",
-    autoFillRecipient = true, autoAttachMail = true, autoSellJunk = false, autoDepositBank = true, theme = "Colorful", angle = 220,
+    iconPosition = "TOPRIGHT", modifier = "SHIFT", mouseButton = "RightButton", markingAction = "menu",
+    autoFillRecipient = true, autoAttachMail = true, autoSellJunk = true, autoDepositBank = true, theme = "Colorful", angle = 220,
     rememberItemTypes = true, -- Only explicitly saved item rules apply.
     keepProfessionMaterials = true, -- Materials a character's crafting professions use stay unmarked.
+    protectQuality = 3, protectGold = 10, protectBuyback = 30,
 }
 A.mode = false -- Intentionally session-only, to avoid surprising right clicks after login.
 
@@ -110,7 +111,7 @@ local function resumeFeatures(state)
     if not A.IsEnabled() then return end
     A.Bags:InstallHooks()
     A.Mail:InstallHooks()
-    A.Operations:CreateButtons()
+    A.Operations:InstallJunkGuard()
 end
 
 function A.SetFeatureEnabled(state, enabled)

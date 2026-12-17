@@ -320,8 +320,62 @@ function Routes:UsedBy(itemID)
     return found
 end
 
--- Only an assigned material category that this character marks can opt a
--- newly acquired stack into Mail.
+-- A preference for a particular crafter breaks ties. Two different
+-- preferred recipients for the same reagent still require an item rule.
+function Routes:Crafter(itemID)
+    if not A.char.routeProfessions then return end
+    local candidates, preferred = {}, {}
+    for skill, items in pairs(reagentsBySkill) do
+        if items[itemID] then
+            local chosen, label = A.db.crafters[skill], self.crafts[skill]
+            if chosen then
+                local person = A.db.roster[chosen]
+                if chosen == A.Rules:PlayerGUID() then return nil, "Preferred crafter is here" end
+                if not person or not person.crafts[skill] or not A.Stock:Recipient(chosen) then
+                    return nil, "Preferred crafter unavailable"
+                end
+                if not preferred[chosen] or label < preferred[chosen] then preferred[chosen] = label end
+            else
+                for guid, row in pairs(A.db.roster) do
+                    if row.crafts[skill] and guid ~= A.Rules:PlayerGUID() and (not candidates[guid] or label < candidates[guid]) then
+                        candidates[guid] = label
+                    end
+                end
+            end
+        end
+    end
+    local choices = next(preferred) and preferred or candidates
+    local guid, craft = next(choices)
+    if guid then
+        if next(choices, guid) then return nil, "Several crafters use this item" end
+        local address = A.Stock:Recipient(guid)
+        if not address then return nil, "Crafter unavailable" end
+        return address, craft
+    end
+end
+
+function Routes:SetCrafter(skill, guid)
+    if A.readOnly or not self.crafts[skill] then return end
+    local row = guid and A.db.roster[guid]
+    if guid and (not row or not row.crafts[skill]) then return end
+    A.db.crafters[skill] = guid
+    A.Settings:RulesChanged()
+    A.Refresh()
+end
+
+local function suggestedRoute(itemID, source)
+    if not source or source == "stock" then
+        local to = A.Stock:Destination(itemID)
+        if to then return to, "Stock target", "stock" end
+        if source then return nil, "No active stock request" end
+    end
+    local to, craft = Routes:Crafter(itemID)
+    if to then return to, craft, "craft" end
+    return nil, craft or (source and "No active crafter")
+end
+
+-- Explicit category opt-ins outrank this character's stock and profession
+-- routing. An unchecked category with a recipient remains manual.
 -- Rule recipients still determine where that stack goes, including holding it
 -- on this character. A nil decision waits for item data or the sender's name.
 -- Without a rule recipient, a material this character's professions use stays
@@ -332,16 +386,29 @@ function Routes:ShouldMarkMaterial(itemID, link)
     for _, material in ipairs(self.materials) do
         if routes[material.key] and A.Store:MarksMaterial(material.key) then configured = true; break end
     end
-    if not configured then return false end
-    local key = self:MaterialKey(itemID)
+    local smart = A.char.supplyStock or A.char.routeProfessions
+    if not configured and not smart then return false end
+    local key = false
+    if configured or hasClassRoutes(routes) then key = self:MaterialKey(itemID) end
     if key == nil then return nil end
-    if not key or not A.Store:MarksMaterial(key) then return false end
+    if key and not A.Store:MarksMaterial(key) then return false end
     local ruleTo, _, pending = A.Rules:RecipientFor(itemID, link)
     if pending then return nil end
     if ruleTo == false then return false end -- A guild bank rule without a guild bank set.
+    if not key and (not smart or ruleTo or (A.mailOpen and A.Mail.received)) then return false end
     if not ruleTo and A.db.keepProfessionMaterials then
         local craft = self:UsedBy(itemID)
         if craft then return false, craft end
+    end
+    if not key then
+        if not A.Rules:PlayerGUID() or not self:PlayerAddress() then return nil end
+        local to, _, source = suggestedRoute(itemID)
+        if not to then return false end
+        -- Dedicated recipe and scroll routes can supersede this shortcut.
+        local resolved, _, _, _, waiting = self:Resolve(itemID, "mail", link)
+        if waiting then return nil end
+        if not self:SameRecipient(to, resolved) then return false end
+        return true, nil, source
     end
     local own = isPlayer(ruleTo or routes[key])
     if own ~= nil then return not own end
@@ -359,12 +426,21 @@ end
 
 -- link adds the item's full display name for name rules. The fifth result
 -- distinguishes a pending lookup from an intentionally unassigned item.
-function Routes:Resolve(itemID, state, link)
+function Routes:Resolve(itemID, state, link, guid)
     local routes = A.db.mailRoutes
     local specialist = self.specialists[state]
     if specialist then
         if not routes[specialist] then return nil, unset[state] end
         return deliverable(routes[specialist], self.labels[specialist])
+    end
+    local mark = guid and A.char.marks[guid]
+    local source = mark and mark.smart
+    if source == "stock" and not A.char.supplyStock then return nil, "Stock routing paused" end
+    if source == "craft" and not A.char.routeProfessions then return nil, "Profession routing paused" end
+    if mark and mark.supply then
+        local to = A.Stock:Recipient(mark.supply)
+        if not to or A.Stock:Target(itemID, mark.supply) == 0 then return nil, "Stock target unavailable" end
+        return to, "Stock target"
     end
     local ruleTo, ruleKey, pending, guild = A.Rules:RecipientFor(itemID, link)
     if ruleTo then return deliverable(ruleTo, A.Rules:Label(ruleKey) .. (guild and ", guild bank" or "")) end
@@ -372,19 +448,24 @@ function Routes:Resolve(itemID, state, link)
     if pending then return nil, "Item name loading", nil, nil, true end
     if mageScrolls[itemID] then
         if routes.mageScrolls then return deliverable(routes.mageScrolls, self.labels.mageScrolls) end
+        if source then return suggestedRoute(itemID, source) end
         return self:Fallback()
     end
     local profession = recipesByItem[itemID]
     if profession then return recipeDestination(profession) end
-    if not hasClassRoutes(routes) then return self:Fallback() end
-
-    local class, subclass = itemCategory(itemID)
-    if not class then return nil, "Item category unknown", nil, nil, true end
-    if class == Enum.ItemClass.Recipe and recipesBySubclass[subclass] then
-        return recipeDestination(recipesBySubclass[subclass])
+    if hasClassRoutes(routes) then
+        local class, subclass = itemCategory(itemID)
+        if not class then return nil, "Item category unknown", nil, nil, true end
+        if class == Enum.ItemClass.Recipe and recipesBySubclass[subclass] then
+            return recipeDestination(recipesBySubclass[subclass])
+        end
+        local key = materialRoute(itemID, class, subclass, routes)
+        if key then return deliverable(routes[key], self.labels[key]) end
     end
-    local key = materialRoute(itemID, class, subclass, routes)
-    if key then return deliverable(routes[key], self.labels[key]) end
+    if source or A.char.routeProfessions or A.char.supplyStock then
+        local to, label = suggestedRoute(itemID, source)
+        if to or label then return to, label end
+    end
     return self:Fallback()
 end
 
@@ -404,13 +485,13 @@ end
 -- start, the trip begins here with this character's full mail settings;
 -- with start, from that character through its rules. Returns the addresses
 -- along a loop, ending with the repeated one, or nil.
-function Routes:LoopPath(itemID, link, start)
+function Routes:LoopPath(itemID, link, start, firstRecipient)
     local to
     if start then
         to = forwards(itemID, link, start)
     else
         start = self:PlayerAddress()
-        to = start and self:Resolve(itemID, "mail", link)
+        to = start and (firstRecipient or self:Resolve(itemID, "mail", link))
     end
     if not to then return end
     local path = { start }
@@ -438,8 +519,8 @@ function Routes:AnyLoop(itemID, link)
     end
 end
 
-function Routes:Tooltip(itemID, state, link)
-    local recipient, reason = self:Resolve(itemID, state, link)
+function Routes:Tooltip(itemID, state, link, guid)
+    local recipient, reason = self:Resolve(itemID, state, link, guid)
     if self.specialists[state] then
         return A.states[state] .. " (" .. (recipient and ("Mail to " .. self:DisplayName(recipient)) or reason) .. ")"
     end

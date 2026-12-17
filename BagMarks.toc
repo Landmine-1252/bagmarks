@@ -1,11 +1,11 @@
 ## Interface: 16001
 ## Title: BagMarks
-## Notes: Lock the items you can't lose and send the rest where it belongs: to your alts, the Auction House, or the vendor. Rules mark new loot for you.
+## Notes: Keep what you need. Review your marked items, sell spare Junk, stock your alts and route materials to crafters.
 ## Author: BagMarks contributors
-## Version: 1.9.0
+## Version: 2.0.0
 ## SavedVariables: BagMarksDB
 ## SavedVariablesPerCharacter: BagMarksCharDB
-## OptionalDeps: EllesmereUIBags, Baganator, Bagnon
+## OptionalDeps: EllesmereUIBags, Baganator, Bagnon, BetterBags, DaylightUI_Bags
 ## IconTexture: Interface\AddOns\BagMarks\Media\BagMarks.tga
 ## AddonCompartmentFunc: BagMarks_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: BagMarks_OnAddonCompartmentEnter
@@ -17,6 +17,8 @@ src/core/Interaction.lua
 src/core/Rules.lua
 src/features/Reagents.lua
 src/features/MailRoutes.lua
+src/features/Stock.lua
+src/features/Insights.lua
 src/features/Suggestions.lua
 src/core/Store.lua
 src/core/Backup.lua
@@ -27,6 +29,8 @@ src/ui/Bags.lua
 src/ui/Ellesmere.lua
 src/ui/Baganator.lua
 src/ui/Bagnon.lua
+src/ui/BetterBags.lua
+src/ui/DaylightUI.lua
 src/ui/Hover.lua
 src/features/Mail.lua
 src/features/Operations.lua
@@ -34,6 +38,10 @@ src/ui/Bindings.lua
 src/ui/Settings.lua
 src/ui/MailSettings.lua
 src/ui/ItemRules.lua
+src/ui/Inventory.lua
+src/ui/Review.lua
+src/ui/StockSettings.lua
+src/ui/Automation.lua
 src/ui/RuleCheck.lua
 src/ui/BackupSettings.lua
 src/ui/Minimap.lua

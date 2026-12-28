@@ -1,5 +1,19 @@
 # BagMarks Changelog
 
+## 2.0.1 - Player Bank and Bank Character
+
+- New **Bank Character** mark. It mails items to the character who stores them for you. Enter that character under **Mail → Specialist recipients → Bank character**. Until you do, marked items stay in your bags.
+- The **Bank** mark is now called **Player Bank**. It works as before: opening your bank deposits the stack in the bank of the character carrying it. Your marks and rules carry over.
+- The two marks look different in every theme. Player Bank keeps its bank icon. Bank Character shows a person, or a **C** in Letters.
+- Both marks work in item rules and can be turned off in **General**.
+- If your bank alt is your **Account default**, nothing changes for Mail items. Enter the name again as **Bank character** to use the new mark.
+- The settings window is a little taller, to fit the new rows.
+
+### Fixes
+
+- Pointing at some rules in **Item rules** no longer causes a Lua error. It happened with rules that have no recipient, such as a Locked rule for Epic items.
+- Changing a rule from a recipient to a mark keeps its place in the list. A rule that was turned off stays off.
+
 ## 2.0.0 - Inventory overview, stock targets and smarter routing
 
 ### Getting started

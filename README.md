@@ -15,7 +15,10 @@ BagMarks is for **WoW Forever**. Extract the **BagMarks** folder from the [relea
 | Mail | Choose a recipient in **`/bm` → Mail**. Opening **Send Mail** fills in the name and attaches their items. |
 | Disenchant | Prepares a letter to your **Disenchanter**. |
 | Auction House | Prepares a letter to your **Auction alt**. |
-| Bank | Opening your bank deposits the stack in your character bank and clears its mark. |
+| Player Bank | **Deposits** the stack in the bank of the character carrying it when you open that bank, then clears its mark. Nothing is mailed. |
+| Bank Character | **Mails** the stack to another character who stores your items. Prepares a letter to your **Bank character**. |
+
+For Disenchant, Auction House and Bank Character, set the recipient in **`/bm` → Mail**. Without one, the items stay in your bags.
 
 **Review each letter and click Send.** After a successful send, BagMarks can prepare the next batch. For a one-time recipient, type their full name in the **To** field of an empty letter, then use `/bm attach`.
 

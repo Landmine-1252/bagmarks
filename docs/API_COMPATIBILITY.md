@@ -28,7 +28,7 @@ The client reports counts and GUIDs, but not splits or merges. BagMarks compares
 - A marked stack that grows keeps its mark when no other stack of that item shrank, because the items came from outside the bags. Units still on the cursor count as shrinking.
 - It also keeps its mark when every stack that shrank had the same mark and none needed review, such as a sort combining two Mail stacks.
 - Otherwise the stack needs review: the mark dims, and no helper uses the stack until the player picks a mark again.
-- A Mail, Disenchant or Auction House stack that grows after the player takes mail from the inbox also needs review.
+- A Mail, Disenchant, Auction House or Bank Character stack that grows after the player takes mail from the inbox also needs review.
 - A new stack from outside the bags takes the mark of the other stacks of that item if all of them are full and share that mark. A rule for the item decides instead, if there is one.
 - A player split starts unmarked. New stacks cannot inherit a one-time supply limit or profession route through overflow. A merge involving one of these assignments needs review.
 
@@ -82,8 +82,8 @@ Rules live in `BagMarksDB.rules` for all characters and `BagMarksDB.characterRul
 
 - **Order.** Account and character rules share one list. The first rule that is on, matches and sets the field decides. The mark and the recipient are decided separately. A new rule goes above the first broader one: item ID before name, name before material, material before quality; longer name text, a single material and a narrower quality go first. The player can move it.
 - **Matching.** Names are matched case-insensitively against the bag link, then `C_Item.GetItemNameByID`; `*` matches any text. Quality comes from `C_Item.GetItemQualityByID`. **Gear only** means class Weapon (2) or Armor (4). A stack whose data hasn't loaded waits for `ITEM_DATA_LOAD_RESULT`.
-- **New copies only.** A character's first login records its existing stacks without marking them. A new rule marks only stacks that arrive later, unless the player chooses **Mark now**. Bank withdrawals count as arrivals, but a stack taken out of the bank never gets a Bank mark again.
-- **Loops.** A Mail rule never marks a stack on the character it sends to. BagMarks follows each recipient's own rules to find loops, warns once per item per session, and leaves a looping stack unmarked. Other characters' material and default recipients aren't visible, so those hops aren't followed.
+- **New copies only.** A character's first login records its existing stacks without marking them. A new rule marks only stacks that arrive later, unless the player chooses **Mark now**. Bank withdrawals count as arrivals, but a stack taken out of the bank never gets a Player Bank mark again.
+- **Loops.** A Mail or Bank Character rule never marks a stack on the character it sends to. BagMarks follows each recipient's own rules to find loops, warns once per item per session, and leaves a looping stack unmarked. Other characters' material and default recipients aren't visible, so those hops aren't followed.
 
 ### Item classes
 
@@ -97,7 +97,7 @@ A character's professions come from `GetProfessions()` and the skill line, the s
 
 The recipient is chosen in this order:
 
-1. Disenchant and Auction House marks go only to the Disenchanter or Auction alt, or stay if none is set.
+1. Disenchant, Auction House and Bank Character marks go only to the Disenchanter, Auction alt or Bank character, or stay if none is set.
 2. An item rule's recipient. A guild bank rule follows the Guild bank name set in Mail.
 3. Mage scrolls, then recipes: profession override, recipe default, related material.
 4. The material recipient.
@@ -142,7 +142,7 @@ Automatic deposits wait about 2 seconds for a live window and character bank acc
 - BetterBags puts Blizzard's bank under a hidden frame. BagMarks requires `addon.atBank`, a visible `addon.Bags.Bank.frame`, and a bank tab below `Enum.BagIndex.AccountBankTab_1`.
 - DaylightUI 3.0.1 puts Blizzard's bank under a hidden frame. BagMarks requires `DaylightUIBank` to be visible.
 
-With the bank open and no other interaction window open, `C_Container.UseContainerItem(bag, slot, nil, Enum.BankType.Character)` moves a Bank stack into the character bank. A deposit is confirmed when the stack arrives there, and the mark is cleared. A full bank or a refused stack stops the queue and keeps the mark. `C_Bank.IsItemAllowedInBankType` decides which stacks can go. [BankDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/bebcb6bf309cf41b41bd74f8ca651e6a105b2676/Interface/AddOns/Blizzard_APIDocumentationGenerated/BankDocumentation.lua)
+With the bank open and no other interaction window open, `C_Container.UseContainerItem(bag, slot, nil, Enum.BankType.Character)` moves a Player Bank stack into the character bank. A deposit is confirmed when the stack arrives there, and the mark is cleared. A full bank or a refused stack stops the queue and keeps the mark. `C_Bank.IsItemAllowedInBankType` decides which stacks can go. [BankDocumentation.lua](https://github.com/Gethe/wow-ui-source/blob/bebcb6bf309cf41b41bd74f8ca651e6a105b2676/Interface/AddOns/Blizzard_APIDocumentationGenerated/BankDocumentation.lua)
 
 After an explicit Stop, BagMarks can still confirm the one sale or deposit already sent. It checks only that stack, for up to six seconds while busy, and never starts a new request. Closing the visit or starting another batch discards the pending check.
 
@@ -152,7 +152,7 @@ Holds, cursor checks and transfer checks are in `src/features/Protection.lua`.
 
 | Case | What BagMarks does | Limits |
 | --- | --- | --- |
-| Merchant, mail, trade, auction and item targeting | Holds Locked stacks with `C_Item.LockItem` while one of these is open, or while `SpellCanTargetItem()` or `SpellCanTargetItemID()` is true (`SpellIsTargeting()` if those are missing). At a merchant it also holds Mail, Disenchant, Auction House and Bank stacks. | A hold isn't a server veto. Some paths ignore holds. Held items can't be used or equipped until the window closes. |
+| Merchant, mail, trade, auction and item targeting | Holds Locked stacks with `C_Item.LockItem` while one of these is open, or while `SpellCanTargetItem()` or `SpellCanTargetItemID()` is true (`SpellIsTargeting()` if those are missing). At a merchant it also holds Mail, Disenchant, Auction House, Player Bank and Bank Character stacks. | A hold isn't a server veto. Some paths ignore holds. Held items can't be used or equipped until the window closes. |
 | Other sellers | Covers Blizzard's **Sell All Junk** button with a guard, a child of the button so it stays on top when the merchant window rises, while a protected grey item is in a bag that allows junk selling. Snapshots the buyback list when a merchant opens, and buys back a newly sold protected GUID once per visit, after checking its price and your money. | Needs a readable buyback GUID, money, bag space and an open merchant. Items pushed out of buyback are lost. |
 | Deleting | On `DELETE_ITEM_CONFIRM`, returns a Locked item to the bags with `ClearCursor`, using the event's GUID or the cursor's. | Deleting without the cursor, gamepad deletion and a missing GUID aren't covered. |
 | Dragging | Returns a Locked item from the cursor only during the cases above. Other drags are allowed, so equipping works. | |

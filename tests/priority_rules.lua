@@ -46,7 +46,7 @@ return function(M, A, test, eq)
         local second = herb("Item-Second", 2); bagsChanged()
         eq(A.Store:Get(second.guid), "bank")
         A.UI:ItemMenu(M.button(0, 2), A.API:Read(0, 2))
-        eq(M.menu.title, "New copies: Bank (Herbs)")
+        eq(M.menu.title, "New copies: Player Bank (Herbs)")
         -- Recipients follow the same order, separately from marks.
         assert(A.Store:SetRuleRecipient({ text = "Peacebloom" }, "Alchemist"))
         assert(A.Store:SetRuleRecipient({ category = "herbs" }, "Herbalist"))

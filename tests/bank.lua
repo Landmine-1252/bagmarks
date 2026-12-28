@@ -141,12 +141,12 @@ return function(M, A, test, eq, mark)
         assert(overlay.icon.texture:find("\\Media\\Bank.tga", 1, true), overlay.icon.texture)
         eq(overlay.icon.color[2], A.Themes.Colorful.bank[2])
         GameTooltip:SetOwner(button); GameTooltip:SetBagItem(0, 1)
-        eq(GameTooltip.lines[1], "BagMarks: Bank")
+        eq(GameTooltip.lines[1], "BagMarks: Player Bank")
         A.SetOption("theme", "Letters")
         assert(overlay.icon.texture:find("LettersBank.tga", 1, true), overlay.icon.texture)
         A.UI:ItemMenu(button, A.API:Read(0, 1))
-        eq(M.menu.choices[6].text, "Mark for Bank"); eq(M.menu.choices[6].selected(), true)
-        eq(M.menu.choices[7].text, "Clear Mark")
+        eq(M.menu.choices[6].text, "Mark for Player Bank (deposit)"); eq(M.menu.choices[6].selected(), true)
+        eq(M.menu.choices[8].text, "Clear Mark")
     end)
 
     test("opening the bank deposits only Bank stacks and clears their marks", function()
@@ -163,7 +163,7 @@ return function(M, A, test, eq, mark)
         eq(A.char.marks["Item-B1"], nil)
         eq(A.Store:Get(post.guid), "mail"); eq(A.Store:Get(keep.guid), "locked")
         eq(M.bags[0][4].guid, "Item-Plain"); eq(A.Operations.job, nil)
-        eq(lastMessage():find("2 marked stack(s) moved to your bank.", 1, true) ~= nil, true, lastMessage())
+        eq(lastMessage():find("2 stack(s) moved to this character's bank.", 1, true) ~= nil, true, lastMessage())
         -- The banked copies show no mark.
         local button = M.button(6, 1, true); A.Bags:Discover()
         eq(A.Bags.overlays[button].icon:IsShown(), false)
@@ -271,11 +271,11 @@ return function(M, A, test, eq, mark)
         eq(#M.deposited, 1); eq(M.deposited[1], "Item-Ok")
         local notice = false
         for _, message in ipairs(M.messages) do
-            if message:find("1 Bank stack(s) changed", 1, true) then notice = true end
+            if message:find("1 Player Bank stack(s) changed", 1, true) then notice = true end
         end
         eq(notice, true)
         A.Operations:DepositBank()
-        assert(lastMessage():find("not allowed in your bank", 1, true), lastMessage())
+        assert(lastMessage():find("not allowed in this character's bank", 1, true), lastMessage())
         eq(A.Store:Get("Item-No"), "bank")
     end)
 
@@ -284,12 +284,13 @@ return function(M, A, test, eq, mark)
         openBank(); M.tick(1)
         local button = M.button(6, 1, true)
         A.UI:ItemMenu(button, A.API:Read(6, 1))
-        for _, choice in ipairs(M.menu.choices) do assert(choice.text ~= "Mark for Bank") end
+        for _, choice in ipairs(M.menu.choices) do assert(choice.text ~= "Mark for Player Bank (deposit)") end
         eq(A.Store:Set(A.API:Read(6, 1), "bank"), false)
         A.Interaction:Cycle(nil, A.API:Read(6, 1)); A.Interaction:Cycle(nil, A.API:Read(6, 1))
         A.Interaction:Cycle(nil, A.API:Read(6, 1)); A.Interaction:Cycle(nil, A.API:Read(6, 1))
         A.Interaction:Cycle(nil, A.API:Read(6, 1))
         eq(A.Store:Get(stored.guid), "auction")
+        A.Interaction:Cycle(nil, A.API:Read(6, 1)); eq(A.Store:Get(stored.guid), "bankAlt")
         A.Interaction:Cycle(nil, A.API:Read(6, 1)); eq(A.Store:Get(stored.guid), nil)
     end)
 

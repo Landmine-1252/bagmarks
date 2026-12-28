@@ -71,7 +71,8 @@ function S:RuleCheckLines(id, link)
     elseif rule then
         local status = ""
         if not A.db.rememberItemTypes then status = " Item rules are paused in General."
-        elseif not A.IsFeatureEnabled(rule.mark) then status = " " .. A.states[rule.mark] .. " is turned off in General." end
+        elseif not A.IsFeatureEnabled(rule.mark) then status = " " .. A.states[rule.mark] .. " is turned off in General."
+        elseif rule.mark == "bankAlt" and A.MailRoutes:KeepsHere(id, link, "bankAlt") then status = " This character keeps them." end
         lines[#lines + 1] = "New copies: " .. A.states[rule.mark] .. ", from " .. Rules:Label(key) .. "." .. status
     else
         local material, craft, source

@@ -5,9 +5,9 @@ local _, A = ...
 local S, UI = A.Settings, A.UI
 local pageSize = 7
 local markChoices = { { false, "No automatic mark" }, { "locked", "Locked" }, { "mail", "Mail" }, { "junk", "Junk" },
-    { "disenchant", "Disenchant" }, { "auction", "Auction House" }, { "bank", "Bank" } }
+    { "disenchant", "Disenchant" }, { "auction", "Auction House" }, { "bank", "Player Bank" }, { "bankAlt", "Bank Character" } }
 local markFilters = { { "all", "All future marks" }, { "locked", "Locked" }, { "mail", "Mail" }, { "junk", "Junk" },
-    { "disenchant", "Disenchant" }, { "auction", "Auction House" }, { "bank", "Bank" }, { "none", "No automatic mark" },
+    { "disenchant", "Disenchant" }, { "auction", "Auction House" }, { "bank", "Player Bank" }, { "bankAlt", "Bank Character" }, { "none", "No automatic mark" },
     { "off", "Turned off rules" } }
 local recipientFilters = { { "all", "All mail recipients" }, { "custom", "Rule recipient" }, { "category", "Use mail settings" } }
 local matchLabels = { id = "Item ID", name = "Name contains", category = "Crafting material", quality = "Quality" }
@@ -257,7 +257,9 @@ function S:CreateRuleList(panel)
             if not A.MailFeaturesEnabled() then return value end
             if row.loop then return value .. "\nMail loop: " .. row.loop .. "\nChange one of these recipients." end
             if row.itemID then return value .. "\n" .. A.MailRoutes:Tooltip(row.itemID, A.Rules:Get(row.key) and A.Rules:Get(row.key).mark) end
-            return value .. "\nWhen mailed   " .. row.address:GetText() .. " " .. row.source:GetText()
+            -- An empty label's GetText returns nil, not "".
+            local to, source = row.address:GetText(), row.source:GetText()
+            return value .. (to and "\nWhen mailed   " .. to .. (source and " " .. source or "") or "")
         end)
         self.ruleRows[i] = row
     end
@@ -730,11 +732,13 @@ function S:CreateRuleEditor()
             local ok, reason = A.Store:MoveRule(self.originalKey, scope)
             if not ok then self.ruleStatus:SetText(reason or "That rule changed. Close the editor and try again."); return end
         end
-        if mail and not A.Store:SetRuleRecipient(match, address, scope) then
-            self.ruleStatus:SetText("Your character name is loading. Try again in a moment.")
-            return
-        end
-        if A.Store:SetRuleMark(match, self.editMark, scope) == false then
+        local function saveRecipient() return not mail or A.Store:SetRuleRecipient(match, address, scope) end
+        local function saveMark() return A.Store:SetRuleMark(match, self.editMark, scope) ~= false end
+        -- A rule left without a mark or a recipient is removed, losing its place
+        -- and its off switch. Set the field that stays before clearing the other.
+        local first, second = saveRecipient, saveMark
+        if address == "" then first, second = saveMark, saveRecipient end
+        if not (first() and second()) then
             self.ruleStatus:SetText("Your character name is loading. Try again in a moment.")
             return
         end

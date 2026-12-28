@@ -18,7 +18,7 @@ Blizzard bags, EllesmereUI Bags, Baganator, Bagnon, BetterBags and DaylightUI su
 
 ## Check a stack before it moves
 
-Open `/bm overview` and click **Vendor**, **Mail**, **Bank** or **Held**. Search by name, item ID, recipient or mark. Click a row to change its mark, make a rule or set a quantity.
+Open `/bm overview` and click **Vendor**, **Mail**, **Player Bank** or **Held**. Search by name, item ID, recipient or mark. Click a row to change its mark, make a rule or set a quantity.
 
 When a split or merge makes a mark uncertain, BagMarks skips that stack. Check its contents before choosing **Keep Junk mark**, for example, or pick a different mark. Locked stacks stay protected during review.
 
@@ -28,15 +28,22 @@ Open a merchant on the **Buy** tab to sell eligible Junk. BagMarks checks the st
 
 BagMarks holds Rare or better items, stacks worth at least 10 gold and items bought back in the last 30 minutes. Adjust these limits in `/bm safeguards`. At the merchant, use `/bm sell` to review and confirm up to 12 stacks, including held valuables. The merchant keeps only the last 12 sales for buyback.
 
-Open your bank to deposit Bank stacks. Their marks clear when they arrive. In a bag addon, keep your current character's live bank visible. Switching to another character's cached bank stops the batch. Return to the live bank and use `/bm deposit` to retry.
+Open your bank to deposit Player Bank stacks in that character's own bank. Their marks clear when they arrive. In a bag addon, keep your current character's live bank visible. Switching to another character's cached bank stops the batch. Return to the live bank and use `/bm deposit` to retry.
 
 Automatic sales and deposits start on. You can turn either off in **General** and use `/bm sell` or `/bm deposit` when ready. Changes to automatic selling apply on your next merchant visit.
+
+## Player Bank or Bank Character?
+
+- **Player Bank** deposits the stack in the bank of the character carrying it. Nothing is mailed.
+- **Bank Character** mails the stack to another character who stores your items. Set that name in **Mail → Specialist recipients → Bank character**.
+
+Your bank character keeps the items they receive in their bags, and item rules leave those items unmarked. Mark them Player Bank on that character to deposit them.
 
 ## Mail to the right character
 
 In **Mail**, set an **Account default** and optionally a **Character override** for the sender. Set **Cloth** to your tailor, for example. Check **Mark new** next to a material to mark future pickups for Mail on this character.
 
-For ordinary Mail, BagMarks checks an item rule first, then configured recipients for materials, recipes and mage scrolls. Stock and profession routing come next when enabled. The character override and account default come last. A confirmed **Supply** goes only to the chosen character. Disenchant and Auction House each require their own recipient.
+For ordinary Mail, BagMarks checks an item rule first, then configured recipients for materials, recipes and mage scrolls. Stock and profession routing come next when enabled. The character override and account default come last. A confirmed **Supply** goes only to the chosen character. Disenchant, Auction House and Bank Character each require their own recipient.
 
 Open **Send Mail** to fill the **To** field and attach the first recipient's items. Review the letter and click **Send**. BagMarks prepares the next batch after a successful send and leaves replies alone. Both automatic options start on in **Mail**.
 

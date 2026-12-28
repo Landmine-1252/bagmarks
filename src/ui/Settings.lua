@@ -3,7 +3,7 @@ local _, A = ...
 local UI = A.UI
 local S = { width = 654, tabs = {}, panels = {}, checks = {} }
 A.Settings = S
-local windowWidth, windowHeight = 886, 632
+local windowWidth, windowHeight = 886, 660
 
 local function generalDetail()
     if A.readOnly then return "Your saved settings belong to a newer version of BagMarks." end
@@ -29,7 +29,7 @@ local function rulesDetail()
 end
 
 local function mailDetail()
-    if not A.IsFeatureEnabled("mail") then return "Choose who receives items marked Disenchant or Auction House." end
+    if not A.IsFeatureEnabled("mail") then return "Choose who receives items marked Disenchant, Auction House or Bank Character." end
     return "Choose who receives your marked items. Review each letter at the mailbox."
 end
 
@@ -87,7 +87,8 @@ local featureDetails = {
     mail = "Prepare marked stacks for the right recipient.",
     disenchant = "Set gear aside or mail it to your enchanter.",
     auction = "Keep items to sell, or mail them to your auction alt.",
-    bank = "Move marked stacks into your character bank.",
+    bank = "Deposit in this character's own bank. Nothing is mailed.",
+    bankAlt = "Mail to the character who stores your items.",
 }
 
 local featureRow = 26
@@ -113,7 +114,7 @@ function S:CreateGeneral(panel)
     local checks, bottom = createFeatures(panel, 0, 0, w)
     self.featureChecks = checks
     -- The automation section must end above the marking mode footer, which
-    -- starts 380 below the top of the page.
+    -- starts 436 below the top of the page.
     local automation = CreateFrame("Frame", nil, panel)
     automation:SetPoint("TOPLEFT", 0, bottom - 12)
     automation:SetSize(w, 128)
@@ -128,8 +129,8 @@ function S:CreateGeneral(panel)
     local sell = self:Check(automation, "autoSellJunk", "Automatically sell marked junk", 0, -76, w - 142)
     self.guardLink = UI.Button(automation, "Safeguards", 120, w - 120, -75, function() self:SelectTab("Safeguards") end)
     UI.Tip(sell, "Automatically sell marked junk", "Sell eligible Junk when the merchant opens. Use /bm stop to interrupt a sale or /bm sell to review held Junk.")
-    local deposit = self:Check(automation, "autoDepositBank", "Automatically deposit marked items in your bank", 0, -102, w)
-    UI.Tip(deposit, "Automatically deposit marked items", "Move Bank stacks into your character bank when it opens. Use /bm stop to interrupt or /bm deposit to retry.")
+    local deposit = self:Check(automation, "autoDepositBank", "Automatically deposit Player Bank items", 0, -102, w)
+    UI.Tip(deposit, "Automatically deposit Player Bank items", "Move Player Bank stacks into this character's own bank when it opens. Bank Character stacks go by mail instead. Use /bm stop to interrupt or /bm deposit to retry.")
 end
 
 function S:CreateMarking(panel)
@@ -195,7 +196,7 @@ end
 local previewItems = {
     { "locked", "Locked", "INV_Sword_04" }, { "junk", "Junk", "INV_Misc_Bone_01" },
     { "mail", "Mail", "INV_Fabric_Linen_01" }, { "disenchant", "DE", "INV_Staff_13" }, { "auction", "AH", "INV_Misc_Coin_01" },
-    { "bank", "Bank", "INV_Misc_Bag_10" },
+    { "bank", "Player\nbank", "INV_Misc_Bag_10" }, { "bankAlt", "Bank\ncharacter", "INV_Misc_Bag_08" },
 }
 
 function S:CreateAppearance(panel)
@@ -226,17 +227,17 @@ function S:CreateAppearance(panel)
         end)
     end)
     UI.Tip(self.positionChoice, "Position", "Choose the corner, or the center, where small and medium marks appear on an item.")
-    UI.Line(preview, 298, -12, 1, 84)
+    UI.Line(preview, 291, -12, 1, 84)
     for i, item in ipairs(previewItems) do
-        local frame = UI.Panel(preview, 315 + (i - 1) * 56, -20, 38, 38, "field")
+        local frame = UI.Panel(preview, 303 + (i - 1) * 50, -20, 38, 38, "field")
         local artwork = frame:CreateTexture(nil, "ARTWORK")
         artwork:SetTexture("Interface\\Icons\\" .. item[3])
         artwork:SetPoint("TOPLEFT", 1, -1)
         artwork:SetSize(36, 36)
         local mark = frame:CreateTexture(nil, "OVERLAY")
         self.previewMarks[item[1]] = mark
-        local label = UI.Label(frame, item[2], -8, -48, "GameFontHighlightSmall")
-        label:SetWidth(54)
+        local label = UI.Label(frame, item[2], -6, -48, "GameFontHighlightSmall")
+        label:SetWidth(50)
         label:SetJustifyH("CENTER")
     end
     UI.Label(panel, "Icon theme", 4, -248, "GameFontNormal")
@@ -256,8 +257,8 @@ function S:CreateAppearance(panel)
         button.indicator = UI.Line(button, 3, -8, 3, 21, "accent")
         for j, item in ipairs(previewItems) do
             local icon = button:CreateTexture(nil, "OVERLAY")
-            icon:SetSize(18, 18)
-            icon:SetPoint("RIGHT", -7 - (#previewItems - j) * 20, 0)
+            icon:SetSize(16, 16)
+            icon:SetPoint("RIGHT", -7 - (#previewItems - j) * 17, 0)
             A.PaintIcon(icon, item[1], theme)
         end
         self.themeButtons[theme] = button
@@ -301,17 +302,17 @@ function S:Create()
         panel.detail, panel.build = entry[2], entry[3]
         panel:Hide()
         panel:SetPoint("TOPLEFT", 208, -121)
-        panel:SetSize(self.width, 488)
+        panel:SetSize(self.width, 516)
         self.panels[name] = panel
     end
-    UI.Line(rail, 14, -535, 148)
-    UI.Button(rail, "Diagnostics", 148, 14, -551, function() A.Diagnostics:Open() end)
+    UI.Line(rail, 14, -563, 148)
+    UI.Button(rail, "Diagnostics", 148, 14, -579, function() A.Diagnostics:Open() end)
     self.pageTitle = UI.Label(f, "", 208, -47, "GameFontNormalLarge")
     self.pageDetail = UI.Label(f, "", 208, -74, "GameFontHighlightSmall")
     self.pageDetail:SetWidth(self.width)
     UI.Line(f, 208, -105, self.width)
     UI.Line(f, 208, -105, 54, 1, "brass")
-    local footer = UI.Panel(f, 208, -529, self.width, 79)
+    local footer = UI.Panel(f, 208, -557, self.width, 79)
     self.modeFooter = footer
     self.modeStatus = UI.Label(footer, "", 14, -12, "GameFontNormal")
     self.modeHint = UI.Label(footer, "", 14, -38, "GameFontHighlightSmall")

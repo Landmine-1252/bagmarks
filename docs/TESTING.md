@@ -18,6 +18,7 @@ You need Python 3 and Lua 5.1 with its compiler. If yours have other names, add 
 | `tools/check.py` | Lua 5.1 syntax, TOC entries, unbound key actions, textures, banned calls |
 | `tests/run.lua` | BagMarks' code against a mock client: bags, merchant, mail, bank, combat, missing APIs, unreadable items |
 | `tests/bank.lua` | Blizzard, EllesmereUI and Baganator bank windows, cached characters, delayed access, deposit confirmations and interruptions |
+| `tests/bank_character.lua` | Player Bank and Bank Character stay separate: names, icons, bank deposits, mail and rules |
 | `tests/bag_windows.lua` | Bagnon, BetterBags and DaylightUI banks, DaylightUI and BetterBags vendor windows, BetterBags slots, DaylightUI bags and the Sell All Junk guard |
 | `tests/stock.lua` | Shared reserves, partial stacks, split failures, mixed marks, character changes, deliveries and crafter choices |
 | `tests/insights.lua` | Sale safeguards, buyback windows, cleanup thresholds and bulk approval |
@@ -68,7 +69,7 @@ Everything below is still to check.
 - [ ] Blizzard bags, separate and combined, with only BagMarks: the marking click and a marking mode click open the menu right after a bag opens and after clicking the bag window. `/bm debug` shows `MarkingClicks` with `missed=0`.
 - [ ] With Blizzard bags, check ordinary right-click use and equip, Shift + left-click links and splits, Ctrl + left-click previews, drag and drop, search shading and cooldowns.
 - [ ] Set each mouse button (Left, Right, Middle, 4, 5) with each modifier combination, None and Marking Mode only. Extra modifiers don't match. Other clicks keep working, and an item on the cursor still drops normally.
-- [ ] Cycle marks: Normal > Locked > Junk > Mail > Disenchant > Auction House > Bank > Normal, skipping marks you turned off. A dimmed stack opens its menu instead of cycling.
+- [ ] Cycle marks: Normal > Locked > Junk > Mail > Disenchant > Auction House > Player Bank > Bank Character > Normal, skipping marks you turned off. A dimmed stack opens its menu instead of cycling.
 - [ ] Choose stacks: with five cloth stacks, pick two, sort the bags and loot another stack before applying. Only the two picked get Mail and attach. **Select all** leaves out Locked stacks, marks you turned off and bank copies. A stack split before applying asks for review.
 - [ ] Mark hovered item: bind a key. With Click action on Menu it opens the menu; on Cycle marks it cycles. One step per press, even when held. A key bound before 1.7.7 still works. Nothing happens over empty slots, covered or hidden items, chat links, while typing, carrying an item, targeting a spell or in combat.
 - [ ] Marking mode: the Marking badge follows the pointer over items without blocking clicks or replacing the game cursor. It hides off items, while typing or carrying an item, when bags close and in combat. Combat turns the mode off and leaving combat doesn't turn it back on.
@@ -87,7 +88,7 @@ Everything below is still to check.
 - [ ] With automatic selling off, `/bm sell` lists only eligible Junk, at most 12, with the total value. Nothing sells before you confirm. With more than 12, the list and the chat message after the sale say how many more can sell.
 - [ ] Before confirming, mark a listed stack Locked, move it, split it, swap its slot for a copy, close the merchant, switch to Buyback or enter combat. Nothing changed or newly Locked sells.
 - [ ] Quest, refundable, busy, unsellable and not-yet-loaded items stay. So do stacks in a bag excluded from junk selling.
-- [ ] On a fresh profile, mark disposable items Junk, Bank, Mail and Locked. Set the mail recipient. Open a merchant, your bank and Send Mail in turn. Only the matching stacks should move. Locked stays in your bags. Check that disabling automatic selling survives a reload and enabling it starts sales on the next visit.
+- [ ] On a fresh profile, mark disposable items Junk, Player Bank, Mail and Locked. Set the mail recipient. Open a merchant, your bank and Send Mail in turn. Only the matching stacks should move. Locked stays in your bags. Check that disabling automatic selling survives a reload and enabling it starts sales on the next visit.
 - [ ] Automatic selling with 20 or more Junk stacks, plus Locked, Mail and unmarked copies of the same items: only eligible Junk sells, one at a time, with one message at the end.
 - [ ] Use `/bm stop` during an automatic sale. Remaining stacks keep their marks and merchant updates don't restart the sale. Turning automatic selling off stops an automatic sale. A confirmed manual sale can finish.
 - [ ] During a sale, close the merchant, enter combat, turn BagMarks off or switch to Buyback: selling stops. Pick up an item or start targeting a spell: selling waits up to 2 seconds, then stops. Reopening the merchant never sells anything twice.
@@ -121,12 +122,14 @@ Everything below is still to check.
 
 ## Bank
 
-- [ ] Opening Blizzard's bank moves Bank stacks in, even with the Warband tab showing, and clears their marks. A stack taken out stays unmarked, even with a Bank rule.
-- [ ] With EllesmereUI Bags enabled, mark two stacks Bank and another Locked. Open the bank at a banker. Both Bank stacks should move automatically and the Locked item should stay. Check for `BankWindow: live=EllesmereUI, ready=true` in `/bm debug`. Switch to another character's cached bank during a longer batch. No further deposits should start.
+- [ ] Opening Blizzard's bank moves Player Bank stacks in, even with the Warband tab showing, and clears their marks. A stack taken out stays unmarked, even with a Player Bank rule.
+- [ ] With EllesmereUI Bags enabled, mark two stacks Player Bank and another Locked. Open the bank at a banker. Both Player Bank stacks should move automatically and the Locked item should stay. Check for `BankWindow: live=EllesmereUI, ready=true` in `/bm debug`. Switch to another character's cached bank during a longer batch. No further deposits should start.
 - [ ] In both Baganator layouts, open the live character bank at a banker. Verify that deposits start automatically when the live view loads. Switch to a cached character during a deposit. No new stack should move until you return to the live character and use `/bm deposit`. Opening the cached bank away from a banker must do nothing.
-- [ ] With automatic deposits off, use `/bm deposit` to move Bank stacks. A full bank stops the queue and the remaining stacks keep their marks. Use `/bm stop` during an automatic deposit and check that no new deposit starts.
-- [ ] Items in the bank don't offer **Mark for Bank**.
-- [ ] Every theme shows the Bank and Auction House icons.
+- [ ] With automatic deposits off, use `/bm deposit` to move Player Bank stacks. A full bank stops the queue and the remaining stacks keep their marks. Use `/bm stop` during an automatic deposit and check that no new deposit starts.
+- [ ] Items in the bank don't offer **Mark for Player Bank (deposit)**.
+- [ ] Every theme shows the Player Bank, Bank Character and Auction House icons.
+- [ ] Mark one stack Player Bank and one Bank Character. The bank takes only the first. Send Mail attaches only the second, to the **Bank character** set in Mail. With no name set, its tooltip says "No bank character set" and it stays in the bags.
+- [ ] Settings at the smallest and largest UI scale: the Mail page shows all five specialist rows and the mailbox options, General fits above the marking mode panel, and the two-line labels in Appearance don't overlap.
 
 ## Rule suggestions
 
@@ -142,7 +145,7 @@ Everything below is still to check.
 - [ ] Name contains `Scroll:` → Mail to an alt. Loot a scroll on another character: it's marked and attaches. On the alt, scrolls stay unmarked.
 - [ ] An item rule and a material rule for the same item: the higher one in the list decides. Move it with the arrows. An unchecked rule stays dimmed in place and doesn't apply.
 - [ ] Quality Epic or better + Gear only → Locked, and Poor → Junk: an epic weapon locks, an epic non-gear item doesn't, a grey item is Junk. A rule started from a rare armor piece suggests Rare and Gear only.
-- [ ] Crafting material Herbs → Bank and All crafting materials → Locked: herbs get Bank, ore, cloth and gems get Locked, and water, food and quest items stay unmarked. A rule started from ore suggests Ore, bars and stone.
+- [ ] Crafting material Herbs → Player Bank and All crafting materials → Locked: herbs get Player Bank, ore, cloth and gems get Locked, and water, food and quest items stay unmarked. A rule started from ore suggests Ore, bars and stone.
 - [ ] A character rule doesn't apply to, or show for, other characters. Clicking its icon switches it back.
 - [ ] Mark new: Cloth to a tailor with Mark new checked marks new silk; a herb stays unmarked. Each character has its own boxes.
 - [ ] Keep materials this character's professions use: a leatherworker keeps new Fine Thread, and **Check an item** names Leatherworking. Unchecking it, or an item rule with a recipient, marks the thread. Learning or unlearning a profession applies to the next pickup.
@@ -166,7 +169,7 @@ Everything below is still to check.
 
 - [ ] Outside merchant, mail, trade, auction and item targeting, Locked gear and consumables aren't held: use, equip, move, bank and `/use` work, and consumables get used up normally. A bank window alone holds nothing.
 - [ ] Open each of those windows: the exact Locked stack is held at once (check `C_Item.IsLocked`) and released when the window closes. Only that copy, not identical ones.
-- [ ] At a merchant, Mail, Disenchant, Auction House and Bank stacks are held and skipped by both junk sellers.
+- [ ] At a merchant, Mail, Disenchant, Auction House, Player Bank and Bank Character stacks are held and skipped by both junk sellers.
 - [ ] Mailbox: open and close repeatedly, switch tabs, press Escape, walk away. Locked items work again after it closes. Capture `/bm debug 211527` if one stays grey.
 - [ ] Sort the bags in different views, before and after mail or trade: Locked items stay usable. A slow release warns once.
 - [ ] Turning Locked off, clearing a mark, turning BagMarks off and logging out release only BagMarks' own holds.
@@ -187,7 +190,7 @@ Everything below is still to check.
 - [ ] Bagnon: marks and marking clicks in bags and the open bank, readable around counts. Other characters, the bank away from a banker and the guild bank show nothing. Marks follow sorts and splits.
 - [ ] BetterBags: marks and marking clicks in bags and the open bank, including items already shown before `/reload`. A button that merges stacks opens the picker. Marks follow sorts and stay on the icon above BetterBags' art.
 - [ ] DaylightUI bags: marks show above the slot art and Shift + Right Click reaches BagMarks. With DaylightUI's controller mode on, unmodified clicks in Item Marking Mode may go to DaylightUI instead. Saved bags show nothing.
-- [ ] Bagnon, BetterBags and DaylightUI banks: open the live bank at a banker. Bank stacks deposit, and `/bm debug` names the window in `BankWindow: live=`. Bagnon showing another character's bank, or a BetterBags Warbank tab, starts nothing.
+- [ ] Bagnon, BetterBags and DaylightUI banks: open the live bank at a banker. Player Bank stacks deposit, and `/bm debug` names the window in `BankWindow: live=`. Bagnon showing another character's bank, or a BetterBags Warbank tab, starts nothing.
 - [ ] Any other bag addon: tooltips show marks and the hover key changes only the hovered stack, in the bags and the open bank.
 
 ## Keys, minimap and settings

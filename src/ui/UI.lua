@@ -319,7 +319,8 @@ end
 
 local markActions = {
     locked = "Lock Item", junk = "Mark as Junk", mail = "Mark for Mail", disenchant = "Mark for Disenchanting",
-    auction = "Mark for Auction House", bank = "Mark for Bank",
+    auction = "Mark for Auction House", bank = "Mark for Player Bank (deposit)",
+    bankAlt = "Mark for Bank Character (mail)",
 }
 
 local function ruleStatus(root, item)

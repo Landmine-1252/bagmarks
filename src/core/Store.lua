@@ -330,7 +330,7 @@ function Store:SetMailRoute(key, value)
         end
         routes[key] = address
     end
-    if (key == "disenchanter" or key == "auctioneer") and wasAvailable ~= A.Mail:Available() then
+    if wasAvailable ~= A.Mail:Available() then
         if A.Mail:Available() then A.Mail:InstallHooks()
         else A.Mail:Pause() end
     end
@@ -588,8 +588,9 @@ function Store:RuleCandidates(key)
     for guid, item in pairs((A.API:Scan(false, true))) do
         if not A.char.marks[guid] and not A.char.review[guid] and not item.busy then
             local _, decided = A.Rules:Find(item.itemID, item.link, "mark")
-            if decided == key and (rule.mark ~= "mail" or (A.MailRoutes:KeepsHere(item.itemID, item.link) == false
-                and not A.MailRoutes:LoopPath(item.itemID, item.link))) then
+            if decided == key and ((rule.mark ~= "mail" and rule.mark ~= "bankAlt")
+                or (A.MailRoutes:KeepsHere(item.itemID, item.link, rule.mark) == false
+                and (rule.mark ~= "mail" or not A.MailRoutes:LoopPath(item.itemID, item.link)))) then
                 list[#list + 1] = item
             end
         end
@@ -667,7 +668,7 @@ function Store:SetStacks(selected, state)
     end
     for _, row in ipairs(selected) do
         if not self:CanMark(items[row.guid], state) then
-            return false, "Stacks already in your bank can't be marked Bank. Choose stacks in your bags."
+            return false, "Stacks already in your bank can't be marked Player Bank. Choose stacks in your bags."
         end
     end
     for _, row in ipairs(selected) do
@@ -713,6 +714,11 @@ local function acquisitionRule(item, state, materialDecisions)
             if not A.IsFeatureEnabled(rule.mark) then return end -- A saved choice outranks materials even while paused.
             -- At the bank, a new stack is most likely one taken out of it.
             if rule.mark == "bank" and A.bankOpen then return end
+            -- Items for the bank character have arrived once that character has them.
+            if rule.mark == "bankAlt" then
+                local here = A.MailRoutes:KeepsHere(item.itemID, item.link, "bankAlt")
+                if here ~= false then return nil, here == nil end
+            end
             if rule.mark == "mail" then
                 -- Without its own recipient, a shared rule follows each
                 -- character's mail settings. Leave mail this character

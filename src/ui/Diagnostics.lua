@@ -118,8 +118,10 @@ local function overview()
     local list = settings.overview
     if not list or not settings.panels.Overview:IsVisible() then return "Overview: closed" end
     local function label(widget)
-        local text = read(widget.GetText, widget)
-        return text == "" and "empty" or value(text)
+        -- An empty label returns nil, so tell it apart from a failed read.
+        local ok, text = pcall(widget.GetText, widget)
+        if ok and A.Safe(text) and (text == nil or text == "") then return "empty" end
+        return ok and value(text) or "unknown"
     end
     local search = read(settings.bagSearch.GetText, settings.bagSearch)
     return "Overview: page=" .. value(list.page) .. "/" .. value(list.pages)
@@ -153,7 +155,8 @@ function Diagnostics:Report(itemID)
         "Enabled=" .. value(A.IsEnabled()) .. "; readOnly=" .. value(A.readOnly) .. "; itemAPI=" .. value(A.API.available),
         "Features: Locked=" .. value(A.IsFeatureEnabled("locked")) .. ", Junk=" .. value(A.IsFeatureEnabled("junk"))
             .. ", Mail=" .. value(A.IsFeatureEnabled("mail")) .. ", Disenchant=" .. value(A.IsFeatureEnabled("disenchant"))
-            .. ", AuctionHouse=" .. value(A.IsFeatureEnabled("auction")) .. ", Bank=" .. value(A.IsFeatureEnabled("bank")),
+            .. ", AuctionHouse=" .. value(A.IsFeatureEnabled("auction")) .. ", PlayerBank=" .. value(A.IsFeatureEnabled("bank"))
+            .. ", BankCharacter=" .. value(A.IsFeatureEnabled("bankAlt")),
         "MarkingMode=" .. value(A.mode) .. "; gestureActive=" .. value(read(A.Interaction.Active, A.Interaction)),
         "Controls=" .. A.Interaction:Hint(),
         "Keys: markingMode=" .. value(read(A.Bindings.Text, A.Bindings))
@@ -258,7 +261,7 @@ function Diagnostics:Report(itemID)
         if release then reason = "Unlock requested; the client has not confirmed the item is free."
         elseif not A.IsEnabled() or (saved and not state) then reason = "BagMarks actions for this item are paused."
         elseif A.IsMailMark(state) and A.merchantOpen then reason = "Merchant protection reserves this stack for mailing."
-        elseif state == "bank" and A.merchantOpen then reason = "Merchant protection reserves this stack for your bank."
+        elseif state == "bank" and A.merchantOpen then reason = "Merchant protection reserves this stack for this character's bank."
         elseif state ~= "locked" then reason = owned and "Owned hold awaiting release." or "This mark permits ordinary item use."
         elseif A.Protection.syncing then reason = "Protection synchronization is active."
         elseif A.mailOpen and mailbox == false then reason = "Stale mailbox flag is blocking reusable use."

@@ -2,7 +2,7 @@
 ## Title: BagMarks
 ## Notes: Keep what you need. Review your marked items, sell spare Junk, stock your alts and route materials to crafters.
 ## Author: BagMarks contributors
-## Version: 2.0.0
+## Version: 2.0.1
 ## SavedVariables: BagMarksDB
 ## SavedVariablesPerCharacter: BagMarksCharDB
 ## OptionalDeps: EllesmereUIBags, Baganator, Bagnon, BetterBags, DaylightUI_Bags

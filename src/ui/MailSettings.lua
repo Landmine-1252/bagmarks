@@ -115,7 +115,7 @@ function S:CreateMailPanel()
     self.professionLink = UI.Button(parent, "Professions", 124, w - 247, 0, function() self:SelectTab("Professions") end)
     self.mailRulesButton = UI.Button(parent, "Item rules", 116, w - 116, 0, function() self:OpenItemRoutes() end)
     local panel = CreateFrame("Frame", nil, parent)
-    panel:SetSize(w, 455)
+    panel:SetSize(w, 480)
     panel:SetPoint("TOPLEFT", 0, -36)
     panel.fields = {}
     self.mailMain = panel
@@ -127,7 +127,7 @@ function S:CreateMailPanel()
     UI.Label(regular, "Default recipient", 0, -5, "GameFontNormal")
     addAddress(self, regular, "bank", "Account default", "INV_Misc_Coin_01", -28,
         "Receives Mail items without an item or category recipient. Each character can set its own default below.",
-        "Bank alt or other recipient")
+        "Default for Mail items")
     self.recipient = addAddress(self, regular, "recipient", "Character override", "INV_Letter_15", -57,
         "Replaces the account default for mail from this character. Leave both defaults blank to keep unmatched items in your bags.",
         "Use account default")
@@ -170,6 +170,9 @@ function S:CreateMailPanel()
         "Receives items marked Disenchant. Leave blank to keep those items in your bags.", "Keep in bags")
     self.auctionRow = specialistRow("auctioneer", A.MailRoutes.labels.auctioneer, "INV_Misc_Coin_02",
         "Receives items marked Auction House, such as your auction alt. Leave blank to keep them in your bags.", "Keep in bags")
+    self.bankRow = specialistRow("bankCharacter", A.MailRoutes.labels.bankCharacter, "INV_Misc_Bag_08",
+        "Receives items marked Bank Character: the character who stores your items. Leave blank to keep them in your bags. "
+        .. "Items marked Player Bank are never mailed. They go in the bank of the character carrying them.", "Keep in bags")
     self.mageRow = specialistRow("mageScrolls", "Mage scrolls", "INV_Scroll_03",
         "Receives untranslated scrolls marked for Mail that a mage can decipher with Comprehension.")
     self.guildRow = specialistRow("guildBank", A.MailRoutes.labels.guildBank, "INV_Shirt_GuildTabard_01",
@@ -221,7 +224,7 @@ function S:RefreshRecipient()
     if not self.mailMain then return end
     local regular = A.IsFeatureEnabled("mail")
     local field = self:EditingRecipient()
-    local features = { disenchanter = "disenchant", auctioneer = "auction" }
+    local features = { disenchanter = "disenchant", auctioneer = "auction", bankCharacter = "bankAlt" }
     if field and field.key and not A.IsFeatureEnabled(features[field.key] or "mail") then
         field:ClearFocus()
     end
@@ -233,7 +236,8 @@ function S:RefreshRecipient()
     self.professionLink:SetShown(regular)
     local rows = {}
     for _, entry in ipairs({ { self.disenchanterRow, A.IsFeatureEnabled("disenchant") },
-        { self.auctionRow, A.IsFeatureEnabled("auction") }, { self.mageRow, regular }, { self.guildRow, regular } }) do
+        { self.auctionRow, A.IsFeatureEnabled("auction") }, { self.bankRow, A.IsFeatureEnabled("bankAlt") },
+        { self.mageRow, regular }, { self.guildRow, regular } }) do
         entry[1]:SetShown(entry[2])
         if entry[2] then rows[#rows + 1] = entry[1] end
     end

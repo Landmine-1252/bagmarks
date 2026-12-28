@@ -5,17 +5,18 @@ A.name = addonName
 A.version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version") or "unknown"
 -- SavedVariables format version, independent of the addon release number.
 A.schema = 11
-A.states = { locked = "Locked", junk = "Junk", mail = "Mail", disenchant = "Disenchant", auction = "Auction House", bank = "Bank" }
-A.markOrder = { "locked", "junk", "mail", "disenchant", "auction", "bank" }
+A.states = { locked = "Locked", junk = "Junk", mail = "Mail", disenchant = "Disenchant", auction = "Auction House",
+    bank = "Player Bank", bankAlt = "Bank Character" }
+A.markOrder = { "locked", "junk", "mail", "disenchant", "auction", "bank", "bankAlt" }
 
--- Marks that reserve a stack for another character. Disenchant and Auction
--- House go only to their specialist recipient, or stay in the bags.
+-- Marks that reserve a stack for another character. Disenchant, Auction House
+-- and Bank Character go only to their specialist recipient, or stay in the bags.
 function A.IsMailMark(state)
-    return state == "mail" or state == "disenchant" or state == "auction"
+    return state == "mail" or state == "disenchant" or state == "auction" or state == "bankAlt"
 end
 
 -- Marks that keep a stack for a later destination. Merchants must not sell
--- them: Mail marks go to another character and Bank marks to this one's bank.
+-- them: Mail marks go to another character and Player Bank marks to this one's bank.
 function A.IsReservedMark(state)
     return A.IsMailMark(state) or state == "bank"
 end
@@ -63,6 +64,7 @@ end
 
 function A.MailFeaturesEnabled()
     return A.IsFeatureEnabled("mail") or A.IsFeatureEnabled("disenchant") or A.IsFeatureEnabled("auction")
+        or A.IsFeatureEnabled("bankAlt")
 end
 
 function A.ReservedFeaturesEnabled()

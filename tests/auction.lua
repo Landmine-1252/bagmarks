@@ -41,7 +41,7 @@ return function(M, A, test, eq, mark)
         s.frame:Hide()
         event("MAIL_SHOW"); SendMailFrame:Show(); M.tick(1)
         eq(M.attachments[1], ah); eq(SendMailNameEditBox:GetText(), "Seller")
-        A.SetFeatureEnabled("auction", false); s:Toggle(); eq(s.tabs.Mail:IsVisible(), false)
+        A.SetFeatureEnabled("auction", false); A.SetFeatureEnabled("bankAlt", false); s:Toggle(); eq(s.tabs.Mail:IsVisible(), false)
     end)
 
     test("an Auction House rule marks new copies, and the auction alt keeps its own", function()

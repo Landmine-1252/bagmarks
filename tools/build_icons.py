@@ -77,6 +77,11 @@ def icon(kind):
             box((x - .7, 7.6, x + .7, 12.4), white, .2)
         box((.6, 12.2, 15.4, 15.6), dark, .8)
         box((1.8, 13.2, 14.2, 14.6), white, .4)
+    elif kind == "BankAlt":  # A person, unlike the Bank mark's building
+        box((.8, 8.2, 15.2, 15.6), dark, 5)
+        box((2.2, 9.6, 13.8, 14.3), white, 3.6)
+        box((3.5, .3, 12.5, 9.5), dark, 4.5)
+        box((4.9, 1.7, 11.1, 8.1), white, 3.1)
     elif kind == "Disenchant":  # Faceted shard and a detached splinter
         shard = [(4, 3), (9, .6), (12, 5), (7, 15.4), (2, 10)]
         draw.polygon([(int(x * SCALE), int(y * SCALE)) for x, y in shard], fill=white)
@@ -183,6 +188,31 @@ def themed_icon(theme, kind):
         else:  # Letters
             stroke((3.5, 8), (9, 8), (11, 7.2), (11.8, 5.2), (11, 3.3), (9, 2.5), (3.5, 2.5), (3.5, 13.5),
                    (9.8, 13.5), (11.9, 12.7), (12.8, 10.8), (11.8, 8.9), (9.5, 8), (3.5, 8), width=2.8)
+        return image.resize((32, 32), Image.Resampling.LANCZOS)
+
+    if kind == "BankAlt":  # Always a person, so it never reads as a bank
+        if theme == "Heraldry":  # A knight's helm
+            shape((8, 1), (12, 2.6), (13.6, 6.5), (13, 12), (8, 15), (3, 12), (2.4, 6.5), (4, 2.6))
+            cut((4, 7), (12, 7)); cut((8, 7), (8, 13))
+        elif theme == "Runic":  # Mannaz, the rune of a person
+            strokes(((3, 14.5), (3, 1.8), (13, 8.2)), ((13, 14.5), (13, 1.8), (3, 8.2)), width=1.9)
+        elif theme == "Workshop":  # A worker in a flat cap
+            shape((1.5, 15), (2.5, 11), (6, 9.2), (10, 9.2), (13.5, 11), (14.5, 15))
+            disc((4.2, 2.4, 11.8, 10)); shape((3.4, 5), (4.5, 1.6), (10.5, 1.2), (12, 3.6), (15, 5))
+        elif theme == "Ledger":  # A penned figure
+            strokes(((8, 1.8), (10.4, 2.9), (11.2, 5), (10.4, 7.1), (8, 8.2), (5.6, 7.1), (4.8, 5), (5.6, 2.9), (8, 1.8)),
+                    ((1.9, 14), (3.4, 11.8), (6, 10.9), (10, 10.9), (12.6, 11.8), (14.1, 14)), width=1.9)
+        elif theme == "Nautical":  # A captain in a cocked hat
+            shape((1.5, 15), (2.5, 11.4), (6, 10), (10, 10), (13.5, 11.4), (14.5, 15))
+            disc((4.4, 3.4, 11.6, 10.6)); shape((.8, 5.6), (3.6, 1.8), (8, .8), (12.4, 1.8), (15.2, 5.6), (8, 4.6))
+        elif theme == "Postage":  # A portrait on a perforated stamp
+            shape((1.5, 1.5), (5, 1.5), (6, 3), (8, 1.5), (10, 3), (11, 1.5), (14.5, 1.5),
+                  (14.5, 14.5), (11, 14.5), (10, 13), (8, 14.5), (6, 13), (5, 14.5), (1.5, 14.5))
+            disc((5.7, 3.6, 10.3, 8.2), ink)
+            draw.polygon(points(((3.9, 12.2), (4.6, 10), (6.4, 9), (9.6, 9), (11.4, 10), (12.1, 12.2))), fill=ink)
+        else:  # Letters: C for character
+            stroke((12.4, 4.6), (10.8, 3), (8.4, 2.5), (5.8, 3.2), (4, 5.2), (3.5, 8), (4, 10.8), (5.8, 12.8),
+                   (8.4, 13.5), (10.8, 13), (12.4, 11.4), width=2.8)
         return image.resize((32, 32), Image.Resampling.LANCZOS)
 
     if theme == "Heraldry":
@@ -391,7 +421,7 @@ if __name__ == "__main__":
     media.mkdir(exist_ok=True)
     color_masks(media)
     navigation(media)
-    for name in ("Lock", "Junk", "Mail", "Disenchant", "Auction", "Bank"):
+    for name in ("Lock", "Junk", "Mail", "Disenchant", "Auction", "Bank", "BankAlt"):
         icon(name).save(media / f"{name}.tga", compression=None)
         for theme in ("Heraldry", "Runic", "Workshop", "Ledger", "Nautical", "Postage", "Letters"):
             themed_icon(theme, name).save(media / f"{theme}{name}.tga", compression=None)

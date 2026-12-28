@@ -428,7 +428,7 @@ return function(M, A, test, eq, mark)
         assert(alert:IsShown() and alert.body:GetText():find("Tailor > Bank > Tailor", 1, true), alert.body:GetText())
         alert.accept:Fire("OnClick"); s.ruleRemove:Fire("OnClick")
         eq(alert:IsShown(), false); eq(A.db.characterRules["Player-1-Tailor"], nil)
-        eq(rowFor("a:id:2589").address:GetText(), "Keep on this character"); eq(rowFor("a:id:2589").source:GetText(), "")
+        eq(rowFor("a:id:2589").address:GetText(), "Keep on this character"); eq(rowFor("a:id:2589").source:GetText(), nil)
     end)
 
     test("a field's placeholder hides whenever it has text, including text BagMarks fills in", function()

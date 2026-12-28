@@ -29,7 +29,7 @@ local refusals = {
 Ops.holdReasons = {
     review = "changed since marked", excluded = "in a bag excluded from junk sales", busy = "busy",
     quest = "quest items", refundable = "refundable", unknown = "with unavailable quest or refund status",
-    value = "without a sell price", bound = "bound or of unknown binding", unbankable = "not allowed in your bank",
+    value = "without a sell price", bound = "bound or of unknown binding", unbankable = "not allowed in this character's bank",
     keep = "kept for your stock target", stocked = "recipient already stocked", stale = "recipient needs a fresh bag scan",
     ambiguous = "uncertain destination", draft = "draft still loading", space = "need a free bag slot to split",
     quality = "protected quality", valuable = "high vendor value", buyback = "recently bought back",
@@ -108,7 +108,7 @@ function Ops:ReviewNotice(kind, count)
     if kind == "junk" then
         A.Print(count .. " Junk stack(s) changed since you marked them and stayed in your bags. Choose Keep mark in a dimmed stack's menu to sell it.")
     elseif kind == "bank" then
-        A.Print(count .. " Bank stack(s) changed since you marked them and stayed in your bags. Choose Keep mark in a dimmed stack's menu to deposit it.")
+        A.Print(count .. " Player Bank stack(s) changed since you marked them and stayed in your bags. Choose Keep mark in a dimmed stack's menu to deposit it.")
     else
         A.Print(count .. " stack(s) marked for mail changed since you marked them and stayed in your bags. Choose Keep mark in a dimmed stack's menu to send it.")
     end
@@ -613,7 +613,7 @@ function Ops:Finish()
         A.Print(job.completed .. " stack(s) attached for " .. A.MailRoutes:DisplayName(job.recipient) .. ". Review the draft, then click Send.")
     elseif job.kind == "bank" then
         local skipped = job.skipped and (" Skipped " .. job.skipped .. " moved or busy stack(s).") or ""
-        A.Print(job.completed .. " marked stack(s) moved to your bank." .. skipped)
+        A.Print(job.completed .. " stack(s) moved to this character's bank." .. skipped)
     else
         A.Suggestions:Notify(job)
         local skipped = job.skipped and (" Skipped " .. job.skipped .. " moved or busy stack(s).") or ""

@@ -113,8 +113,12 @@ function Frame:SetText(value)
     if self.caption then self.caption:SetText(value) end
     if self.kind == "EditBox" then self:Fire("OnTextChanged", false) end
 end
-function Frame:GetText() return self.text or "" end
-function Frame:GetStringHeight() return 15 * select(2, self:GetText():gsub("\n", "")) + 15 end
+-- Like the client, an empty label or button has nil text. Only an edit box returns "".
+function Frame:GetText()
+    if self.kind == "EditBox" then return self.text or "" end
+    return self.text ~= "" and self.text or nil
+end
+function Frame:GetStringHeight() return 15 * select(2, (self:GetText() or ""):gsub("\n", "")) + 15 end
 function Frame:SetJustifyH(value) self.justifyH = value end
 function Frame:SetJustifyV(value) self.justifyV = value end
 function Frame:SetTexture(value) self.texture = value end

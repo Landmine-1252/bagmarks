@@ -188,8 +188,9 @@ function Mail:SendPending()
 end
 
 local function hasDestinations()
-    local routes = A.db.mailRoutes
+    local routes, specialist = A.db.mailRoutes, {}
     for state, route in pairs(A.MailRoutes.specialists) do
+        specialist[route] = true
         if A.IsFeatureEnabled(state) and routes[route] then return true end
     end
     if A.IsFeatureEnabled("mail") then
@@ -198,7 +199,7 @@ local function hasDestinations()
             for _, mark in pairs(A.char.marks) do if mark.supply then return true end end
         end
         if A.char.recipient ~= "" or A.Rules:HasRecipients() then return true end
-        for key in pairs(routes) do if key ~= "disenchanter" and key ~= "auctioneer" then return true end end
+        for key in pairs(routes) do if not specialist[key] then return true end end
     end
     return false
 end

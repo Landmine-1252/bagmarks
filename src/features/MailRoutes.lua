@@ -63,14 +63,17 @@ local otherCookingReagents = {
 }
 
 Routes.labels = { bank = "Account default", mageScrolls = "Mage scrolls", recipes = "Recipe default", disenchanter = "Disenchanter",
-    auctioneer = "Auction alt", guildBank = "Guild bank" }
+    auctioneer = "Auction alt", bankCharacter = "Bank character", guildBank = "Guild bank" }
 -- A rule recipient saved as this token sends to the guild bank character set
 -- in Mail, so changing that name updates every such rule. Character names
 -- can't contain "@".
 Routes.guildToken = "@guildBank"
 -- Marks sent only to one specialist recipient, by route key.
-Routes.specialists = { disenchant = "disenchanter", auction = "auctioneer" }
-local unset = { disenchant = "No disenchanter set", auction = "No auction alt set" }
+Routes.specialists = { disenchant = "disenchanter", auction = "auctioneer", bankAlt = "bankCharacter" }
+local unset = { disenchant = "No disenchanter set", auction = "No auction alt set", bankAlt = "No bank character set" }
+-- Recipients that don't depend on an item's class. "bank" is the account default.
+local classless = { bank = true, mageScrolls = true, guildBank = true }
+for _, key in pairs(Routes.specialists) do classless[key] = true end
 local materialsBySubclass, recipesBySubclass, recipesByItem = {}, {}, {}
 for _, material in ipairs(Routes.materials) do
     Routes.labels[material.key] = material.label
@@ -256,9 +259,7 @@ end
 
 local function hasClassRoutes(routes)
     for key in pairs(routes) do
-        if key ~= "bank" and key ~= "mageScrolls" and key ~= "disenchanter" and key ~= "auctioneer" and key ~= "guildBank" then
-            return true
-        end
+        if not classless[key] then return true end
     end
     return false
 end
@@ -416,9 +417,10 @@ end
 
 -- Whether Mail for this item stays with the current character: true, false,
 -- or nil while the item or player's name is unavailable. Shared rules use this so a
--- "Mail to Mage" rule leaves the Mage's own copies unmarked.
-function Routes:KeepsHere(itemID, link)
-    local to, _, configured, _, pending = self:Resolve(itemID, "mail", link)
+-- "Mail to Mage" rule leaves the Mage's own copies unmarked. state is the
+-- mark to check, Mail by default.
+function Routes:KeepsHere(itemID, link, state)
+    local to, _, configured, _, pending = self:Resolve(itemID, state or "mail", link)
     if pending then return nil end
     if to or not configured then return false end
     return isPlayer(configured)

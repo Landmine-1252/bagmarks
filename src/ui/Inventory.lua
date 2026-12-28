@@ -127,13 +127,13 @@ end
 
 local tiles = {
     { "junk", "Vendor", "junk", "accent" }, { "mail", "Mail", "mail", "sky" },
-    { "bank", "Bank", "bank", "mint" }, { "held", "Held", "locked", "warning" },
+    { "bank", "Player Bank", "bank", "mint" }, { "held", "Held", "locked", "warning" },
 }
 
 local function destination(data)
     if data.kind == "mail" then return data.to and A.MailRoutes:DisplayName(data.to) or A.states[data.state] end
     if data.kind == "junk" then return "Vendor" end
-    return data.kind == "bank" and "Character bank" or "Keep in bags"
+    return data.kind == "bank" and "This character's bank" or "Keep in bags"
 end
 
 local function status(data)
@@ -294,7 +294,7 @@ function S:RefreshOverview()
         end
     end
     local detail = { junk = copper > 0 and A.API:CoinText(copper) or "No sale planned",
-        bank = "Character bank", mail = people .. (people == 1 and " recipient" or " recipients"), held = "Staying in bags" }
+        bank = "This character's bank", mail = people .. (people == 1 and " recipient" or " recipients"), held = "Staying in bags" }
     for key, frame in pairs(self.summary) do
         local selected = key == list.filter
         UI.Skin(frame, selected and "active" or "panel", selected and "brass" or "edge")
